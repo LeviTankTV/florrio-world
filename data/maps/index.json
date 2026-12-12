@@ -24273,7 +24273,7 @@
    "unknowns": []
   },
   {
-   "bytes": 170667,
+   "bytes": 103440,
    "compiled": "world/honey_garden.compiled.json",
    "counts": {
     "checkpoints": 0,
@@ -24288,7 +24288,7 @@
     "spawnAreas": 3,
     "warps": 2
    },
-   "sha256": "73f6fb991080045d03a5598f35dbe30baa2c53455b18214c833a53c40a78ccc0",
+   "sha256": "f57298ca47f6d8702f548e2ab1d79da9e987ce9d6db6f37223561bc7e3ea3909",
    "mapId": "honey_garden",
    "source": null,
    "sourceSha256": "a32df11f346b64a406b40a7b07e05d689f7aa39aadead186dfbd13079f594734",

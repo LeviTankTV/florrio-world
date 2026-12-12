@@ -64,6 +64,23 @@ plaza(32, 32, 40, 40, true);  // honey puddle SE
 // connect plazas to maze corridors
 for (let x = 19; x <= 27; x++) { open[39 * W + x] = 1; open[28 * W + x] = 1; }
 for (let y = 19; y <= 27; y++) { open[y * W + 18] = 1; open[y * W + 28] = 1; }
+// Carve open farming halls throughout the maze: wide rooms beat endless
+// 1-tile corridors. Rooms overlap corridors so everything stays connected.
+const ROOMS = 20;
+for (let r = 0; r < ROOMS; r++) {
+  const rw = 4 + Math.floor(rnd() * 6); // 4-9 wide
+  const rh = 4 + Math.floor(rnd() * 6); // 4-9 tall
+  const rx = 1 + Math.floor(rnd() * (W - rw - 2));
+  const ry = 1 + Math.floor(rnd() * (H - rh - 2));
+  const honey = rnd() < 0.3;
+  for (let y = ry; y < ry + rh; y++) {
+    for (let x = rx; x < rx + rw; x++) {
+      const i = y * W + x;
+      open[i] = 1;
+      if (honey) honeyMask[i] = 1;
+    }
+  }
+}
 // final tiles: checker floor / honey on open tiles, comb wall elsewhere
 const ground = new Array(W * H).fill(0);
 const wall = new Array(W * H).fill(0);
@@ -74,16 +91,10 @@ for (let y = 0; y < H; y++) {
     if (open[i]) {
       ground[i] = honeyMask[i] ? G.honey[v] : G.floor[v];
     } else {
-      // Pick a wall edge variant by which sides face walkable space.
-      const openU = y > 0 && open[i - W];
-      const openD = y < H - 1 && open[i + W];
-      const openL = x > 0 && open[i - 1];
-      const openR = x < W - 1 && open[i + 1];
-      if (openU && openL) wall[i] = G.wallTL;
-      else if (openU) wall[i] = G.wallTL;
-      else if (openL) wall[i] = G.wallL;
-      else if (openD || openR) wall[i] = G.wallBRI;
-      else wall[i] = G.wallC;
+      // Single solid wall tile. The edge variants (l/tl/bri) have transparent
+      // bevels in the source tileset, which synthesize gapped collision the
+      // player falls through — only the center variant is a full solid square.
+      wall[i] = G.wallC;
     }
   }
 }
@@ -104,11 +115,13 @@ import { gzipSync } from 'node:zlib';
 // Rectangles (x/y/width/height, no polygon) + short mobs keep the tmj within the
 // smallest free map slot; density defaults to 1 in the compiler, mobs is required.
 const bandObjs = [
-  { y: 38, h: 8, difficulty: '-2', mobs: 'bee:1' },        // south / spawn: Common
-  { y: 30, h: 8, difficulty: '8', mobs: 'bee:1' },
-  { y: 20, h: 10, difficulty: '25', mobs: 'hornet:1' },
-  { y: 10, h: 10, difficulty: '45', mobs: 'hornet:1' },
-  { y: 0, h: 10, difficulty: '68', mobs: 'spider:1' },     // north deep: Ultra/Super
+  // Honey Garden roster (client-side only for now: Bee, Ladybug, Bumble Bee).
+  // Lady/Soldier/Worker/Baby/Queen Bee are custom overlay mobs (phase 2/3).
+  { y: 38, h: 8, difficulty: '-2', mobs: 'bee:3;ladybug:2;bumble_bee:1' }, // south / spawn
+  { y: 30, h: 8, difficulty: '8', mobs: 'bee:3;ladybug:1;bumble_bee:1' },
+  { y: 20, h: 10, difficulty: '25', mobs: 'bee:2;ladybug:1;bumble_bee:2' },
+  { y: 10, h: 10, difficulty: '45', mobs: 'bee:1;ladybug:1;bumble_bee:2' },
+  { y: 0, h: 10, difficulty: '68', mobs: 'bee:1;ladybug:1;bumble_bee:3' }, // north deep
 ].map((b, i) => ({
   height: b.h * 512, id: 110 + i, type: 'spawn_mobs',
   visible: true, width: 46 * 512, x: 0, y: b.y * 512,
