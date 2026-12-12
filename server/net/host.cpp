@@ -1,0 +1,1231 @@
+#include "app/session.hpp"
+#include "app/world_router.hpp"
+#include "app/startup.hpp"
+#include "catalog/build_info.hpp"
+#include "core/hash.hpp"
+#include "net/dev_routes.hpp"
+
+#include <boost/asio.hpp>
+#include <boost/beast.hpp>
+
+#include <algorithm>
+#include <charconv>
+#include <chrono>
+#include <cstdlib>
+#include <deque>
+#include <filesystem>
+#include <fstream>
+#include <functional>
+#include <iostream>
+#include <memory>
+#include <optional>
+#include <random>
+#include <iomanip>
+#include <set>
+#include <sstream>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <utility>
+
+namespace asio = boost::asio;
+namespace beast = boost::beast;
+namespace http = beast::http;
+namespace websocket = beast::websocket;
+using tcp = asio::ip::tcp;
+
+struct Host;
+struct Connection : std::enable_shared_from_this<Connection> {
+  websocket::stream<beast::tcp_stream> ws;
+  beast::flat_buffer buffer;
+  http::request<http::string_body> request;
+  asio::steady_timer timer;
+  asio::steady_timer write_deadline;
+  florr::app::Session app;
+  Host& host;
+  std::deque<florr::app::Bytes> outgoing;
+  std::size_t queued_bytes{};
+  bool stopped{}, closing{}, latency{}, upgraded{};
+  websocket::close_code close_code{websocket::close_code::protocol_error};
+  std::uint64_t id;
+  Connection(tcp::socket socket, Host& host, std::uint64_t id);
+  void start();
+  void read();
+  void schedule();
+  void deliver(florr::app::Result result);
+  void write();
+  void close();
+  void stop();
+};
+struct Host {
+  asio::io_context io{1};
+  tcp::acceptor listener;
+  florr::store::Guests guests;
+  florr::world::WorldInstance world;
+  florr::app::WorldRouter router;
+  florr::app::Sessions sessions;
+  asio::steady_timer world_timer;
+  const florr::app::StartupIdentity& startup;
+  florr::core::Intervals intervals;
+  florr::net::DevAccess dev;
+  std::set<std::shared_ptr<Connection>> connections;
+  std::uint64_t next_id{1}, accepted{}, closed{}, websocket_accepted{}, websocket_closed{};
+  std::string origin;
+  std::filesystem::path loot_file;
+  std::filesystem::path xp_file;
+  std::filesystem::path drop_mode_file;
+  bool manual_clock{};
+  std::int64_t publish_elapsed{};
+  std::uint64_t queue_overflows{}, projection_failures{};
+  std::size_t maximum_queued_bytes{}, maximum_queued_frames{};
+  Host(const asio::ip::address& address, unsigned short port, std::filesystem::path database,
+       std::string origin, const florr::app::StartupIdentity& startup)
+      : listener(io, {address, port}), guests(database),
+        world(florr::core::WorldInstanceId(1), startup.garden, 1, startup.content),
+        router(world, startup.content),
+        sessions(guests, &world, "w2-local-pickup/1:" + startup.rules.identity().sha256, &router,
+                 florr::auth::PasskeyConfig::for_origin(origin)),
+        world_timer(io), startup(startup), intervals(startup.intervals), origin(std::move(origin)) {
+    if (!startup.garden) {
+      throw std::runtime_error("The host requires a compiled Garden map");
+    }
+    florr::world::CombatRules combat_rules;
+    combat_rules.orbit_speed = startup.rules.numeric_parameter("combat.orbit_speed");
+    combat_rules.neutral_radius = startup.rules.numeric_parameter("combat.neutral_radius");
+    combat_rules.attack_radius = startup.rules.numeric_parameter("combat.attack_radius");
+    combat_rules.defend_radius = startup.rules.numeric_parameter("combat.defend_radius");
+    combat_rules.pickup_radius = startup.rules.numeric_parameter("combat.pickup_radius");
+    combat_rules.mob_speed = startup.rules.numeric_parameter("combat.mob_speed");
+    combat_rules.mob_aggro_radius = startup.rules.numeric_parameter("combat.mob_aggro_radius");
+    combat_rules.projectile_speed = startup.rules.numeric_parameter("combat.projectile_speed");
+    combat_rules.projectile_lifetime =
+        startup.rules.numeric_parameter("combat.projectile_lifetime");
+    combat_rules.missile_activation = startup.rules.numeric_parameter("combat.missile_activation");
+    combat_rules.rose_activation = startup.rules.numeric_parameter("combat.rose_activation");
+    combat_rules.rose_heal = startup.rules.numeric_parameter("combat.rose_heal");
+    combat_rules.respawn_protection = startup.rules.numeric_parameter("combat.respawn_protection");
+    const auto world_index = startup.map_path.parent_path() / "index.json";
+    if (!std::filesystem::exists(world_index)) {
+      throw std::runtime_error("The world map index is missing");
+    }
+    router.load_maps(world_index);
+    router.set_initializer([this, combat_rules](florr::world::WorldInstance& instance) {
+      configure_instance(instance, combat_rules);
+    });
+    configure_instance(world, combat_rules);
+    configure_dev_access();
+    // Persisted global loot multiplier: data/local/loot_multiplier.txt holds
+    // the last admin-set value so restarts keep it (1 = off).
+    loot_file = std::filesystem::path(database).parent_path() / "loot_multiplier.txt";
+    if (std::filesystem::exists(loot_file)) {
+      std::ifstream in(loot_file);
+      int value = 1;
+      if (in >> value) {
+        router.set_loot_multiplier(value);
+      }
+    }
+    // Persisted global XP multiplier: data/local/xp_multiplier.txt.
+    xp_file = std::filesystem::path(database).parent_path() / "xp_multiplier.txt";
+    if (std::filesystem::exists(xp_file)) {
+      std::ifstream in(xp_file);
+      int value = 1;
+      if (in >> value) {
+        router.set_xp_multiplier(value);
+      }
+    }
+    // Persisted drop mode: data/local/drop_mode.txt (1 = shared, 2 = private).
+    // Absent file => private (the default set in WorldRouter/WorldInstance).
+    drop_mode_file = std::filesystem::path(database).parent_path() / "drop_mode.txt";
+    if (std::filesystem::exists(drop_mode_file)) {
+      std::ifstream in(drop_mode_file);
+      int value = 2;
+      if (in >> value) {
+        router.set_drop_mode(value);
+      }
+    }
+    schedule_world(asio::steady_timer::clock_type::now() +
+                   std::chrono::nanoseconds(intervals.simulation_step));
+  }
+  void configure_instance(florr::world::WorldInstance& instance,
+                          const florr::world::CombatRules& combat_rules) {
+    instance.set_combat_rules(combat_rules);
+    if (std::getenv("WORLD_STEP_PROFILE") != nullptr) {
+      instance.set_step_profiling(true);
+    }
+    std::random_device entropy;
+    std::ostringstream epoch;
+    for (int i = 0; i < 4; ++i) {
+      epoch << std::hex << std::setw(8) << std::setfill('0') << entropy();
+    }
+    instance.set_drop_epoch(epoch.str());
+    instance.set_pickup_handler(
+        [this](auto account, const auto& drop) { return sessions.commit_pickup(account, drop); });
+    instance.set_mob_defeat_handler(
+        [this](const auto& defeat) { return sessions.commit_mob_defeat(defeat); });
+    instance.set_checkpoint_handler([this](auto account, const auto& progress) {
+      return sessions.commit_checkpoint(account, progress);
+    });
+  }
+  void configure_dev_access();
+  void schedule_world(asio::steady_timer::time_point deadline) {
+    world_timer.expires_at(deadline);
+    world_timer.async_wait([this, deadline](beast::error_code error) {
+      if (error) {
+        return;
+      }
+      if (!manual_clock) {
+        advance_world(1);
+      }
+      const auto interval = std::chrono::nanoseconds(intervals.simulation_step);
+      const auto next = deadline + interval;
+      const auto now = asio::steady_timer::clock_type::now();
+      // Rebase a missed deadline and let the event loop dispatch the next
+      // step. A late step does not need another full interval of idle time.
+      schedule_world(std::max(next, now));
+    });
+  }
+  void advance_world(std::size_t steps) {
+    for (std::size_t step = 0; step < steps; ++step) {
+      router.step(static_cast<double>(intervals.simulation_step) / 1e9);
+      publish_elapsed += intervals.simulation_step;
+      if (publish_elapsed < intervals.publish) {
+        continue;
+      }
+      publish_elapsed %= intervals.publish;
+      const auto snapshot = connections;
+      for (const auto& connection : snapshot) {
+        if (!connection->upgraded || connection->latency || connection->stopped ||
+            connection->closing) {
+          continue;
+        }
+        try {
+          connection->deliver(connection->app.tick());
+        } catch (const std::exception&) {
+          ++projection_failures;
+          connection->deliver({{}, true, "World projection failed"});
+        }
+      }
+    }
+  }
+  void accept() {
+    listener.async_accept([this](beast::error_code error, tcp::socket socket) {
+      if (!error) {
+        auto connection = std::make_shared<Connection>(std::move(socket), *this, next_id++);
+        connections.insert(connection);
+        ++accepted;
+        connection->start();
+      }
+      if (listener.is_open()) {
+        accept();
+      }
+    });
+  }
+  std::string diagnostic_world(const florr::world::WorldInstance& world) {
+    std::string value = "{\"mapId\":\"" + world.map().map_id() +
+                        "\",\"worldInstance\":" + std::to_string(world.id().value()) +
+                        ",\"tick\":" + std::to_string(world.tick()) + ",\"digest\":\"" +
+                        florr::core::sha256_hex(world.digest()) +
+                        "\",\"manualClock\":" + (manual_clock ? "true" : "false") +
+                        ",\"eventCursor\":" + std::to_string(world.event_cursor()) +
+                        ",\"committedPickups\":" + std::to_string(guests.pickup_count()) +
+                        ",\"stepProfile\":{\"ticks\":" +
+                        std::to_string(world.step_profile().ticks) +
+                        ",\"bookkeepingMs\":" +
+                        std::to_string(world.step_profile().bookkeeping_ms) +
+                        ",\"inputsMs\":" + std::to_string(world.step_profile().inputs_ms) +
+                        ",\"knockbackMs\":" +
+                        std::to_string(world.step_profile().knockback_ms) +
+                        ",\"statusesMs\":" + std::to_string(world.step_profile().statuses_ms) +
+                        ",\"manaMs\":" + std::to_string(world.step_profile().mana_ms) +
+                        ",\"contactBodies\":" +
+                        std::to_string(world.step_profile().contact_bodies) +
+                        ",\"focusPoints\":" +
+                        std::to_string(world.step_profile().focus_points) +
+                        ",\"simulatedMobs\":" +
+                        std::to_string(world.step_profile().simulated_mobs) +
+                        ",\"petalsMs\":" + std::to_string(world.step_profile().petals_ms) +
+                        ",\"mobsMs\":" + std::to_string(world.step_profile().mobs_ms) +
+                        ",\"projectilesMs\":" +
+                        std::to_string(world.step_profile().projectiles_ms) +
+                        ",\"contactsMs\":" + std::to_string(world.step_profile().contacts_ms) +
+                        ",\"spawnsMs\":" + std::to_string(world.step_profile().spawns_ms) + "}" +
+                        ",\"entities\":[";
+    bool first = true;
+    for (const auto& entity : world.visible_entities()) {
+      if (!first) {
+        value += ',';
+      }
+      first = false;
+      value +=
+          "{\"slot\":" + std::to_string(entity.id.slot) +
+          ",\"generation\":" + std::to_string(entity.id.generation) +
+          ",\"life\":" + std::to_string(entity.life.value()) + ",\"kind\":\"" +
+          florr::world::entity_kind_name(entity.kind) + "\",\"type\":" +
+          std::to_string(florr::world::client_entity_type(entity.kind, entity.petal, entity.mob,
+                                                          entity.map_object)) +
+          ",\"rarity\":" + std::to_string(florr::world::client_rarity(entity.rarity)) +
+          ",\"x\":" + std::to_string(entity.position.x) +
+          ",\"y\":" + std::to_string(entity.position.y) + ",\"blocked\":" +
+          std::string(world.map().blocked(entity.position, entity.collision_radius) ? "true"
+                                                                                    : "false") +
+          ",\"collisionRadius\":" + std::to_string(entity.collision_radius) +
+          ",\"radius\":" + std::to_string(entity.radius) +
+          ",\"health\":" + std::to_string(entity.health) +
+          ",\"maxHealth\":" + std::to_string(entity.max_health) +
+          ",\"ownerLife\":" + std::to_string(entity.owner_life.value()) + "}";
+    }
+    value += "],\"petals\":[";
+    first = true;
+    for (const auto& petal : world.petal_states()) {
+      if (!first) {
+        value += ',';
+      }
+      first = false;
+      value += "{\"ownerLife\":" + std::to_string(petal.owner_life.value()) +
+               ",\"slot\":" + std::to_string(petal.entity.slot) +
+               ",\"generation\":" + std::to_string(petal.entity.generation) +
+               ",\"type\":" + std::to_string(florr::world::client_petal(petal.kind)) +
+               ",\"phase\":" + std::to_string(petal.phase) +
+               ",\"reloadRemaining\":" + std::to_string(petal.reload_remaining) + "}";
+    }
+    value += "],\"spawnAreas\":[";
+    first = true;
+    for (const auto& area : world.spawn_area_status()) {
+      if (!first) {
+        value += ',';
+      }
+      first = false;
+      value += "{\"id\":\"" + area.id + "\",\"capacity\":" + std::to_string(area.capacity) +
+               ",\"population\":" + std::to_string(area.population) +
+               ",\"nextAttempt\":" + std::to_string(area.next_attempt) +
+               ",\"successfulSpawns\":" + std::to_string(area.successful_spawns) +
+               ",\"attemptedPositions\":" + std::to_string(area.attempted_positions) +
+               ",\"blockedAttempts\":" + std::to_string(area.blocked_attempts) +
+               ",\"unsupportedSpawns\":" + std::to_string(area.unsupported_spawns) +
+               ",\"rareSpawns\":" + std::to_string(area.rare_spawns) + ",\"blockedPositions\":" +
+               std::to_string(area.attempted_positions - area.successful_spawns) + "}";
+    }
+    value += "],\"events\":[";
+    first = true;
+    for (const auto& event : world.events()) {
+      if (!first) {
+        value += ',';
+      }
+      first = false;
+      value += "{\"sequence\":" + std::to_string(event.sequence) +
+               ",\"tick\":" + std::to_string(event.tick) + ",\"type\":\"" + event.type +
+               "\",\"cause\":\"" + event.cause +
+               "\",\"slot\":" + std::to_string(event.entity.slot) +
+               ",\"generation\":" + std::to_string(event.entity.generation) +
+               ",\"life\":" + std::to_string(event.life.value()) +
+               ",\"attackerSlot\":" + std::to_string(event.attacker.slot) +
+               ",\"attackerLife\":" + std::to_string(event.attacker_life.value()) +
+               ",\"value\":" + std::to_string(event.value) +
+               ",\"healthAfter\":" + std::to_string(event.health_after) + "}";
+    }
+    return value + "]}";
+  }
+  std::string diagnostic() {
+    std::string value =
+        "{\"accepted\":" + std::to_string(accepted) + ",\"closed\":" + std::to_string(closed) +
+        ",\"websocketAccepted\":" + std::to_string(websocket_accepted) +
+        ",\"websocketClosed\":" + std::to_string(websocket_closed) + ",\"connections\":[";
+    bool first = true;
+    for (const auto& connection : connections) {
+      if (!connection->upgraded) {
+        continue;
+      }
+      if (!first) {
+        value += ',';
+      }
+      first = false;
+      value += "{\"id\":" + std::to_string(connection->id) + ",\"kind\":\"" +
+               (connection->latency ? "latency" : "game") +
+               "\",\"session\":" + connection->app.diagnostic() + "}";
+    }
+    value += "],\"world\":" + diagnostic_world(world) + ",\"worlds\":[";
+    bool first_world = true;
+    for (const auto& [name, instance] : router.worlds()) {
+      (void)name;
+      if (!first_world) {
+        value += ',';
+      }
+      first_world = false;
+      value += diagnostic_world(*instance);
+    }
+    value += "],\"transfers\":[";
+    bool first_transfer = true;
+    for (const auto& [identity, operation] : router.operations()) {
+      (void)identity;
+      if (!first_transfer) {
+        value += ',';
+      }
+      first_transfer = false;
+      value += "{\"operation\":\"" + operation.key + "\",\"source\":\"" + operation.source +
+               "\",\"destination\":\"" + operation.destination + "\",\"status\":\"" +
+               florr::app::transfer_phase_name(operation.phase) +
+               "\",\"sourceLife\":" + std::to_string(operation.source_life.value()) +
+               ",\"destinationLife\":" + std::to_string(operation.destination_life.value()) + "}";
+    }
+    value += "]";
+    return value + ",\"transport\":{\"queueOverflows\":" + std::to_string(queue_overflows) +
+           ",\"projectionFailures\":" + std::to_string(projection_failures) +
+           ",\"maximumQueuedBytes\":" + std::to_string(maximum_queued_bytes) +
+           ",\"maximumQueuedFrames\":" + std::to_string(maximum_queued_frames) + "}}";
+  }
+};
+Connection::Connection(tcp::socket socket, Host& owner, std::uint64_t connection_id)
+    : ws(std::move(socket)), timer(ws.get_executor()), write_deadline(ws.get_executor()),
+      app(owner.sessions), host(owner), id(connection_id) {}
+void Host::configure_dev_access() {
+  dev.diagnostic = [this] { return diagnostic(); };
+  dev.each_game_session = [this](const std::function<bool(florr::net::DevSession&)>& action) {
+    const auto snapshot = connections;
+    for (const auto& connection : snapshot) {
+      if (!connection->upgraded || connection->latency || connection->closing ||
+          connection->stopped || !connection->app.publishes()) {
+        continue;
+      }
+      florr::net::DevSession session{connection->app, [connection](florr::app::Result result) {
+                                       connection->deliver(std::move(result));
+                                     }};
+      if (!action(session)) {
+        break;
+      }
+    }
+  };
+  dev.spawn_world_fixture = [this](std::string_view name) {
+    world.enqueue_fixture(std::string(name));
+    return std::string("{\"queued\":true}");
+  };
+  dev.saturate_output = [this]() {
+    const auto snapshot = connections;
+    for (const auto& connection : snapshot) {
+      if (!connection->app.publishes() || connection->latency || connection->stopped) {
+        continue;
+      }
+      for (std::size_t count = 0; count < 130 && !connection->stopped; ++count) {
+        connection->deliver(connection->app.notice("W2 bounded transport fixture"));
+      }
+    }
+    return diagnostic();
+  };
+  dev.clock_control = [this](std::string_view mode, std::size_t steps) {
+    if (mode == "manual") {
+      manual_clock = true;
+    } else if (mode == "realtime") {
+      manual_clock = false;
+    } else if (manual_clock) {
+      advance_world(steps);
+    } else {
+      return std::string("{\"error\":\"clock-is-realtime\"}");
+    }
+    return diagnostic();
+  };
+  dev.kill_world_player = [this]() {
+    for (const auto& [account, record] : world.players().records()) {
+      (void)account;
+      if (record.phase == florr::sim::PlayerPhase::alive) {
+        world.enqueue_kill(record.life);
+        return std::string("{\"life\":") + std::to_string(record.life.value()) + "}";
+      }
+    }
+    return std::string("{\"error\":\"no-live-player\"}");
+  };
+  dev.respawn_world_player = [this]() {
+    for (const auto& [account, record] : world.players().records()) {
+      (void)account;
+      if (record.phase == florr::sim::PlayerPhase::dead && record.controller.valid()) {
+        world.enqueue_respawn(record.controller, record.life);
+        return std::string("{\"life\":") + std::to_string(record.life.value()) + "}";
+      }
+    }
+    return std::string("{\"error\":\"no-dead-player\"}");
+  };
+  dev.close_game_sockets = [this](std::string_view reason) -> std::size_t {
+    const auto snapshot = connections;
+    std::size_t count = 0;
+    for (const auto& connection : snapshot) {
+      if (!connection->upgraded || connection->latency || connection->closing ||
+          connection->stopped) {
+        continue;
+      }
+      connection->close_code = websocket::close_code::normal;
+      connection->deliver({{}, true, std::string(reason)});
+      ++count;
+    }
+    return count;
+  };
+}
+// --- Admin panel routes (IP filtering is enforced by serve.mjs) ---
+namespace {
+std::uint64_t admin_grant_counter = 1;
+}  // namespace
+
+std::optional<std::pair<unsigned, std::string>> admin_route(Host& host,
+                                                            std::string_view method,
+                                                            std::string_view target) {
+  if (!target.starts_with("/world/admin/")) {
+    return std::nullopt;
+  }
+  const auto path = target.substr(0, target.find('?'));
+  const auto query = [&](std::string_view key) -> std::string {
+    const auto question = target.find('?');
+    if (question == std::string_view::npos) {
+      return {};
+    }
+    auto rest = target.substr(question + 1);
+    while (!rest.empty()) {
+      const auto amp = rest.find('&');
+      const auto part = rest.substr(0, amp);
+      const auto eq = part.find('=');
+      if (eq != std::string_view::npos && part.substr(0, eq) == key) {
+        return std::string(part.substr(eq + 1));
+      }
+      if (amp == std::string_view::npos) {
+        break;
+      }
+      rest.remove_prefix(amp + 1);
+    }
+    return {};
+  };
+  const auto num = [&](std::string_view key, long long fallback) -> long long {
+    const auto text = query(key);
+    long long value = fallback;
+    if (!text.empty()) {
+      std::from_chars(text.data(), text.data() + text.size(), value);
+    }
+    return value;
+  };
+  // Account ids are uint64 and can exceed long long / JS safe-integer range.
+  const auto numu = [&](std::string_view key, std::uint64_t fallback) -> std::uint64_t {
+    const auto text = query(key);
+    std::uint64_t value = fallback;
+    if (!text.empty()) {
+      std::from_chars(text.data(), text.data() + text.size(), value);
+    }
+    return value;
+  };
+  const auto bad = [](const char* reason) {
+    return std::make_pair(400u, std::string("{\"error\":\"") + reason + "\"}");
+  };
+
+  if (path == "/world/admin/players" && method == "GET") {
+    std::string out = "{\"players\":[";
+    bool first = true;
+    host.dev.each_game_session([&](florr::net::DevSession& ds) {
+      florr::world::WorldInstance* world = ds.session.active_world();
+      if (world == nullptr) {
+        return true;
+      }
+      const auto account = ds.session.account();
+      const auto* record = world->players().find_account(account);
+      double x = 0.0;
+      double y = 0.0;
+      bool alive = false;
+      if (record != nullptr) {
+        if (const auto* body = world->bodies().find(record->body)) {
+          x = body->position.x;
+          y = body->position.y;
+          alive = body->alive;
+        }
+      }
+      if (!first) {
+        out += ',';
+      }
+      first = false;
+      const std::string name = ds.session.name();
+      out += "{\"account\":\"" + std::to_string(account.value()) + "\",\"name\":\"" + name +
+             "\",\"x\":" + std::to_string(x) + ",\"y\":" + std::to_string(y) +
+             ",\"alive\":" + (alive ? "true" : "false") + "}";
+      return true;
+    });
+    out += "]}";
+    return std::make_pair(200u, out);
+  }
+
+  // Diagnostic: list the special NPCs (Oracle/Trader/Titan) present in the
+  // player's current world, so spawn/projection can be verified.
+  if (path == "/world/admin/npcs" && method == "GET") {
+    std::string out = "{\"map\":\"\",\"npcs\":[";
+    bool first = true;
+    host.dev.each_game_session([&](florr::net::DevSession& ds) {
+      florr::world::WorldInstance* world = ds.session.active_world();
+      if (world == nullptr) {
+        return true;
+      }
+      out = "{\"map\":\"" + world->map().map_id() + "\",\"npcs\":[";
+      first = true;
+      const auto* record = world->players().find_account(ds.session.account());
+      florr::core::Vec2 center = world->spawn_point();
+      if (record != nullptr) {
+        if (const auto* body = world->bodies().find(record->body)) {
+          center = body->position;
+        }
+      }
+      for (const auto& e : world->entities_in_interest(center, 200000.0)) {
+        const auto mob = e.mob;
+        if (mob != florr::world::Mob::oracle && mob != florr::world::Mob::trader &&
+            mob != florr::world::Mob::titan) {
+          continue;
+        }
+        if (!first) {
+          out += ',';
+        }
+        first = false;
+        out += "{\"name\":\"" + e.name + "\",\"x\":" + std::to_string(e.position.x) +
+               ",\"y\":" + std::to_string(e.position.y) + "}";
+      }
+      out += "]}";
+      return false;
+    });
+    if (first) {
+      out = "{\"map\":\"\",\"npcs\":[],\"note\":\"player offline\"}";
+    }
+    return std::make_pair(200u, out);
+  }
+
+  if (path == "/world/admin/give" && method == "POST") {
+    const auto account = numu("account", 0);
+    const auto type = num("type", 0);
+    const auto rarity = num("rarity", 0);
+    const auto count = num("count", 1);
+    const auto petal = florr::world::petal_from_client(type);
+    const auto rare = florr::world::rarity_from_client(rarity);
+    if (account == 0 || !petal.has_value() || !rare.has_value() || count <= 0 ||
+        count > 4294967295LL) {
+      return bad("account/type/rarity/count invalid");
+    }
+    florr::world::DroppedItem drop;
+    drop.kind = *petal;
+    drop.rarity = *rare;
+    drop.count = static_cast<std::uint64_t>(count);
+    drop.key = "admin-grant-" + std::to_string(account) + "-" + std::to_string(type) + "-" +
+               std::to_string(rarity) + "-" + std::to_string(admin_grant_counter++);
+    const bool ok = host.sessions.commit_pickup(
+        florr::core::AccountId(static_cast<std::uint64_t>(account)), drop);
+    return ok ? std::make_pair(200u, std::string("{\"granted\":true}"))
+              : bad("grant failed (player offline or stack overflow)");
+  }
+
+  // Admin: remove up to count copies of a {type,rarity} petal from a player's
+  // stored inventory (the inverse of /world/admin/give).
+  if (path == "/world/admin/take" && method == "POST") {
+    const auto account = numu("account", 0);
+    const auto type = num("type", 0);
+    const auto rarity = num("rarity", 0);
+    const auto count = num("count", 1);
+    const auto petal = florr::world::petal_from_client(type);
+    const auto rare = florr::world::rarity_from_client(rarity);
+    if (account == 0 || !petal.has_value() || !rare.has_value() || count <= 0 ||
+        count > 4294967295LL) {
+      return bad("account/type/rarity/count invalid");
+    }
+    const auto removed = host.sessions.admin_remove(
+        florr::core::AccountId(account), static_cast<std::uint32_t>(type),
+        static_cast<int>(rarity), static_cast<std::uint32_t>(count));
+    if (removed < 0) {
+      return bad("take failed (player unknown to this server)");
+    }
+    return std::make_pair(200u, std::string("{\"removed\":") + std::to_string(removed) + "}");
+  }
+
+  if (path == "/world/admin/spawn" && method == "POST") {
+    const auto sid = query("mob");
+    const auto mob = florr::world::mob_from_sid(sid);
+    if (!mob.has_value()) {
+      return bad("mob invalid");
+    }
+    const auto near_account = numu("near", 0);
+    florr::world::WorldInstance* world = &host.world;
+    florr::core::Vec2 position{static_cast<double>(num("x", 0)),
+                               static_cast<double>(num("y", 0))};
+    host.dev.each_game_session([&](florr::net::DevSession& ds) {
+      if (near_account > 0 && ds.session.account().value() == near_account) {
+        if (florr::world::WorldInstance* w = ds.session.active_world()) {
+          world = w;
+          const auto* record = w->players().find_account(ds.session.account());
+          if (record != nullptr) {
+            if (const auto* body = w->bodies().find(record->body)) {
+              position = body->position;
+            }
+          }
+        }
+        return false;
+      }
+      return true;
+    });
+    try {
+      const auto* cat = world->catalog();
+      const auto* def = cat != nullptr ? cat->find_mob(*mob) : nullptr;
+      if (def != nullptr && !def->rarities[florr::world::Rarity::common]) {
+        // name-only NPC/boss (Trader/Oracle/Titan) has no rarity rows
+        world->spawn_mob(*mob, position, def->simulation_radius, 1000.0);
+      } else {
+        const auto rare = florr::world::rarity_from_client(num("rarity", 0));
+        if (!rare.has_value()) {
+          return bad("rarity invalid");
+        }
+        const auto entity = world->spawn_mob_from_catalog(*mob, *rare, position);
+        const int rarity_client = static_cast<int>(num("rarity", 0));
+        if (rarity_client >= 7) {
+          world->announce_rare_spawn(entity, position, rarity_client);
+        }
+      }
+      return std::make_pair(200u, std::string("{\"spawned\":true}"));
+    } catch (const std::exception&) {
+      return bad("spawn failed (blocked position)");
+    }
+  }
+
+  if (path == "/world/admin/cheat" && method == "POST") {
+    const auto account = numu("account", 0);
+    if (account == 0) {
+      return bad("account required");
+    }
+    const auto god = query("god");
+    const auto speed = query("speed");
+    const auto oneshot = query("oneshot");
+    const auto oneshotloot = query("oneshotloot");
+    bool done = false;
+    host.dev.each_game_session([&](florr::net::DevSession& ds) {
+      if (ds.session.account().value() != account) {
+        return true;
+      }
+      florr::world::WorldInstance* world = ds.session.active_world();
+      if (world == nullptr) {
+        return false;
+      }
+      if (!god.empty()) {
+        world->set_admin_god(florr::core::AccountId(account), god == "1");
+      }
+      if (!speed.empty()) {
+        double mult = 1.0;
+        try {
+          mult = std::stod(speed);
+        } catch (...) {
+          mult = 1.0;
+        }
+        world->set_admin_speed(florr::core::AccountId(account), std::max(0.0, mult));
+      }
+      if (!oneshot.empty()) {
+        world->set_admin_one_shot_body(florr::core::AccountId(account), oneshot == "1");
+      }
+      if (!oneshotloot.empty()) {
+        world->set_admin_one_shot_body_loot(florr::core::AccountId(account), oneshotloot == "1");
+      }
+      done = true;
+      return false;
+    });
+    return done ? std::make_pair(200u, std::string("{\"cheat\":true}"))
+                : bad("player not in a world");
+  }
+
+  if (path == "/world/admin/teleport" && method == "POST") {
+    const auto account = numu("account", 0);
+    const auto to_account = numu("to", 0);
+    if (account == 0) {
+      return bad("account required");
+    }
+    bool done = false;
+    host.dev.each_game_session([&](florr::net::DevSession& ds) {
+      if (ds.session.account().value() != account) {
+        return true;
+      }
+      florr::world::WorldInstance* world = ds.session.active_world();
+      if (world == nullptr) {
+        return false;
+      }
+      const auto* record = world->players().find_account(ds.session.account());
+      if (record == nullptr) {
+        return false;
+      }
+      auto* body = world->bodies().find(record->body);
+      if (body == nullptr || !body->alive) {
+        return false;
+      }
+      florr::core::Vec2 destination{body->position.x, body->position.y};
+      if (to_account > 0) {
+        const auto* target_record = world->players().find_account(
+            florr::core::AccountId(to_account));
+        if (target_record != nullptr) {
+          if (const auto* target_body = world->bodies().find(target_record->body)) {
+            destination = florr::core::Vec2{target_body->position.x + 40.0,
+                                            target_body->position.y};
+          }
+        }
+      } else {
+        destination = florr::core::Vec2{static_cast<double>(num("x", body->position.x)),
+                                        static_cast<double>(num("y", body->position.y))};
+      }
+      body->position = destination;
+      if (auto* profile = world->profile(record->body)) {
+        profile->previous_position = destination;
+      }
+      done = true;
+      return false;
+    });
+    return done ? std::make_pair(200u, std::string("{\"teleported\":true}"))
+                : bad("teleport failed (player offline)");
+  }
+
+  if (path == "/world/admin/reset" && method == "POST") {
+    const auto account = numu("account", 0);
+    if (account == 0) {
+      return bad("account required");
+    }
+    if (!host.sessions.reset_profile(florr::core::AccountId(account))) {
+      return bad("reset failed (player unknown to this server)");
+    }
+    return std::make_pair(200u, std::string("{\"reset\":true}"));
+  }
+
+  if (path == "/world/admin/teleport-biome" && method == "POST") {
+    const auto account = numu("account", 0);
+    const auto map_name = query("map");
+    if (account == 0 || map_name.empty()) {
+      return bad("account and map required");
+    }
+    bool done = false;
+    std::string body;
+    host.dev.each_game_session([&](florr::net::DevSession& ds) {
+      if (ds.session.account().value() != account) {
+        return true;
+      }
+      // Empty destination point drops the player on the target map's spawn.
+      body = ds.session.request_transfer(map_name, "");
+      done = true;
+      return false;
+    });
+    if (!done) {
+      return bad("teleport failed (player offline)");
+    }
+    return std::make_pair(200u, body);
+  }
+
+  // Global loot multiplier (applies to every player, all worlds). value 1-64.
+  // Persisted to data/local/loot_multiplier.txt so restarts keep it.
+  if (path == "/world/admin/loot-multiplier" && method == "GET") {
+    return std::make_pair(
+        200u, std::string("{\"loot_multiplier\":") +
+                  std::to_string(host.router.loot_multiplier()) + "}");
+  }
+  if (path == "/world/admin/loot-multiplier" && method == "POST") {
+    const auto value = num("value", 1);
+    host.router.set_loot_multiplier(static_cast<int>(value));
+    {
+      std::ofstream out(host.loot_file, std::ios::trunc);
+      out << host.router.loot_multiplier();
+    }
+    return std::make_pair(
+        200u, std::string("{\"loot_multiplier\":") +
+                  std::to_string(host.router.loot_multiplier()) + "}");
+  }
+  if (path == "/world/admin/xp-multiplier" && method == "GET") {
+    return std::make_pair(
+        200u, std::string("{\"xp_multiplier\":") +
+                  std::to_string(host.router.xp_multiplier()) + "}");
+  }
+  if (path == "/world/admin/xp-multiplier" && method == "POST") {
+    const auto value = num("value", 1);
+    host.router.set_xp_multiplier(static_cast<int>(value));
+    {
+      std::ofstream out(host.xp_file, std::ios::trunc);
+      out << host.router.xp_multiplier();
+    }
+    return std::make_pair(
+        200u, std::string("{\"xp_multiplier\":") +
+                  std::to_string(host.router.xp_multiplier()) + "}");
+  }
+  // Drop mode (applies to every player, all worlds). 1 = shared drops,
+  // 2 = private drops (each contributor sees/picks up only their own loot).
+  // Persisted to data/local/drop_mode.txt so restarts keep it.
+  if (path == "/world/admin/drop-mode" && method == "GET") {
+    return std::make_pair(
+        200u, std::string("{\"drop_mode\":") + std::to_string(host.router.drop_mode()) + "}");
+  }
+  if (path == "/world/admin/drop-mode" && method == "POST") {
+    const auto value = num("value", 2);
+    host.router.set_drop_mode(static_cast<int>(value));
+    {
+      std::ofstream out(host.drop_mode_file, std::ios::trunc);
+      out << host.router.drop_mode();
+    }
+    return std::make_pair(
+        200u, std::string("{\"drop_mode\":") + std::to_string(host.router.drop_mode()) + "}");
+  }
+  // Sets the caller's permanent nickname. The frozen client only shows its own
+  // name dialog from level 10, so this lets players pick a name at any level.
+  // `token` is the caller's cp6_player_id (guest identity); the name rules
+  // (3-13 chars, [A-Za-z0-9_-]) and the once-per-account limit are enforced by
+  // Guests::set_name. Works whether or not the player is currently online.
+  if (path == "/world/admin/set-name" && method == "POST") {
+    const auto token = query("token");
+    const auto name = query("name");
+    if (token.empty() || name.empty()) {
+      return bad("token and name required");
+    }
+    const auto result = host.sessions.set_name(token, name);
+    if (!result.committed) {
+      return std::make_pair(400u, std::string("{\"error\":\"") + result.error + "\"}");
+    }
+    return std::make_pair(
+        200u, std::string("{\"set\":true,\"name\":\"") + result.name + "\"}");
+  }
+
+  // Daily drop bonus. `token` is the guest identity (cp6_player_id).
+  if (path == "/world/admin/bonus" && method == "GET") {
+    const auto token = query("token");
+    if (token.empty()) {
+      return bad("token required");
+    }
+    const auto state = host.sessions.bonus_state(token);
+    return std::make_pair(
+        200u, std::string("{\"activated_at\":") + std::to_string(state.activated_at) +
+                  ",\"multiplier\":" + std::to_string(state.multiplier) +
+                  ",\"streak\":" + std::to_string(state.streak) +
+                  ",\"auto\":" + (state.auto_activate ? "true" : "false") + "}");
+  }
+  if (path == "/world/admin/bonus-activate" && method == "POST") {
+    const auto token = query("token");
+    if (token.empty()) {
+      return bad("token required");
+    }
+    const auto state = host.sessions.activate_bonus(token);
+    return std::make_pair(
+        200u, std::string("{\"activated_at\":") + std::to_string(state.activated_at) +
+                  ",\"multiplier\":" + std::to_string(state.multiplier) +
+                  ",\"streak\":" + std::to_string(state.streak) + "}");
+  }
+  if (path == "/world/admin/bonus-auto" && method == "POST") {
+    const auto token = query("token");
+    const auto value = query("auto");
+    if (token.empty() || value.empty()) {
+      return bad("token and auto required");
+    }
+    host.sessions.set_bonus_auto(token, value != "0");
+    return std::make_pair(200u, std::string("{\"auto\":") +
+                                   (value != "0" ? "true" : "false") + "}");
+  }
+
+  return std::make_pair(404u, std::string("{\"error\":\"Unknown admin route\"}"));
+}
+
+void Connection::start() {
+  beast::get_lowest_layer(ws).expires_after(std::chrono::seconds(10));
+  http::async_read(
+      ws.next_layer(), buffer, request,
+      [self = shared_from_this()](beast::error_code error, std::size_t) {
+        if (error) {
+          self->stop();
+          return;
+        }
+        auto& request = self->request;
+        const bool latency = request.target() == "/world/socket/world-latency";
+        if (websocket::is_upgrade(request) &&
+            (request.target() == "/world/socket/world-map-0" || latency) &&
+            (self->host.origin.empty() || request[http::field::origin] == self->host.origin)) {
+          self->latency = latency;
+          beast::get_lowest_layer(self->ws).expires_never();
+          self->ws.set_option(websocket::stream_base::timeout::suggested(beast::role_type::server));
+          self->ws.read_message_max(1024 * 1024);
+          self->ws.binary(true);
+          // HTTP may have consumed the first WebSocket frame into buffer. Feed
+          // the parsed header and every retained byte through Beast's buffered
+          // handshake overload so that no early client message is discarded.
+          std::ostringstream header;
+          header << request;
+          const auto retained = header.str() + beast::buffers_to_string(self->buffer.data());
+          self->buffer.consume(self->buffer.size());
+          self->ws.async_accept(asio::buffer(retained), [self](beast::error_code error) {
+            if (error) {
+              self->stop();
+              return;
+            }
+            self->upgraded = true;
+            ++self->host.websocket_accepted;
+            std::cout << "{\"event\":\"socket-open\",\"connection\":" << self->id << ",\"kind\":\""
+                      << (self->latency ? "latency" : "game") << "\"}" << std::endl;
+            self->read();
+            if (!self->latency) {
+              self->schedule();
+            }
+          });
+          return;
+        }
+        unsigned status = 404;
+        std::string body = "{\"error\":\"Unknown local World route\"}";
+        if (request.target() == "/world/health" && request.method() == http::verb::get) {
+          status = 200;
+          body = florr::app::health_record(self->host.startup);
+        }
+        const std::string_view method(request.method_string().data(),
+                                      request.method_string().size());
+        const std::string_view target(request.target().data(), request.target().size());
+        if (auto admin = admin_route(self->host, method, target)) {
+          status = admin->first;
+          body = admin->second;
+        }
+        // Map-join overlay for every player: the web UI posts the guest token
+        // (localStorage cp6_player_id) plus the chosen start map. Not IP-gated
+        // like admin routes; the selection only moves the player's own spawn.
+        if (target.starts_with("/world/overlay/")) {
+          const auto question = target.find('?');
+          const auto overlay_path = target.substr(0, question);
+          const auto query_of = [&](std::string_view key) -> std::string {
+            if (question == std::string_view::npos) return {};
+            auto rest = target.substr(question + 1);
+            while (!rest.empty()) {
+              const auto amp = rest.find('&');
+              const auto part = rest.substr(0, amp);
+              const auto eq = part.find('=');
+              if (eq != std::string_view::npos && part.substr(0, eq) == key) {
+                return std::string(part.substr(eq + 1));
+              }
+              if (amp == std::string_view::npos) break;
+              rest.remove_prefix(amp + 1);
+            }
+            return {};
+          };
+          if (overlay_path == "/world/overlay/select") {
+            const auto result =
+                self->host.sessions.overlay_select(query_of("token"), query_of("map"));
+            status = result.ok ? 200u : 400u;
+            body = result.ok
+                       ? std::string("{\"ok\":true,\"map\":\"") + result.map + "\"}"
+                       : std::string("{\"error\":\"") + result.error + "\"}";
+          } else if (overlay_path == "/world/overlay/state") {
+            status = 200u;
+            const auto info = self->host.sessions.overlay_info(query_of("token"));
+            body = std::string("{\"map\":\"") + info.map + "\",\"inWorld\":" +
+                   (info.in_world ? "true" : "false") + "}";
+          }
+        }
+        const auto dev = florr::net::handle_dev_request({method, target}, self->host.dev);
+        if (dev.handled) {
+          status = dev.status;
+          body = dev.body;
+        }
+        auto response = std::make_shared<http::response<http::string_body>>(http::status(status),
+                                                                            request.version());
+        response->set(http::field::content_type, "application/json");
+        response->set(http::field::cache_control, "no-store");
+        response->keep_alive(false);
+        response->body() = body;
+        response->prepare_payload();
+        http::async_write(self->ws.next_layer(), *response,
+                          [self, response](beast::error_code, std::size_t) { self->stop(); });
+      });
+}
+void Connection::read() {
+  ws.async_read(buffer, [self = shared_from_this()](beast::error_code error, std::size_t length) {
+    if (error) {
+      self->stop();
+      return;
+    }
+    if (!self->ws.got_binary()) {
+      self->deliver({{}, true, "World requires binary frames"});
+      return;
+    }
+    florr::app::Bytes bytes(length);
+    asio::buffer_copy(asio::buffer(bytes), self->buffer.data());
+    self->buffer.consume(length);
+    if (self->latency) {
+      // Region probes are a separate protocol, never a game identification.
+      if (bytes.size() == 1 && bytes[0] == 0) {
+        self->deliver({{std::move(bytes)}, false, {}});
+      } else {
+        self->deliver({{}, true, "Unsupported latency probe"});
+      }
+    } else {
+      self->deliver(self->app.receive(bytes));
+    }
+    if (!self->stopped && !self->closing) {
+      self->read();
+    }
+  });
+}
+void Connection::schedule() {
+  // G2/G3 run one authoritative world timer in the host. Per-connection timers
+  // are retained only for the legacy W1 fixture used by native session tests.
+  if (host.sessions.world() != nullptr) {
+    return;
+  }
+  timer.expires_after(std::chrono::nanoseconds(host.intervals.simulation_step));
+  timer.async_wait([self = shared_from_this()](beast::error_code error) {
+    if (error || self->stopped || self->closing) {
+      return;
+    }
+    self->deliver(self->app.tick());
+    if (!self->stopped && !self->closing) {
+      self->schedule();
+    }
+  });
+}
+void Connection::deliver(florr::app::Result result) {
+  if (stopped || closing) {
+    return;
+  }
+  if (!result.reason.empty()) {
+    // Protocol reasons contain static descriptions and numeric IDs, never
+    // credentials or the caller's raw strings.
+    std::cout << "{\"event\":\"protocol-result\",\"connection\":" << id
+              << ",\"close\":" << (result.close ? "true" : "false") << ",\"reason\":\"";
+    for (const auto ch : result.reason) {
+      if (ch == '"' || ch == '\\') {
+        std::cout << '\\' << ch;
+      } else if (static_cast<unsigned char>(ch) >= 32) {
+        std::cout << ch;
+      }
+    }
+    std::cout << "\"}" << std::endl;
+  }
+  const bool idle = outgoing.empty();
+  constexpr std::size_t maximum_frame = 1024 * 1024;
+  constexpr std::size_t maximum_queue = 4 * 1024 * 1024;
+  constexpr std::size_t maximum_frames = 128;
+  if (result.frames.size() > maximum_frames - outgoing.size()) {
+    ++host.queue_overflows;
+    stop();
+    return;
+  }
+  auto total = queued_bytes;
+  for (const auto& frame : result.frames) {
+    if (frame.size() > maximum_frame || frame.size() > maximum_queue - total) {
+      ++host.queue_overflows;
+      stop();
+      return;
+    }
+    total += frame.size();
+  }
+  for (auto& frame : result.frames) {
+    outgoing.push_back(std::move(frame));
+  }
+  queued_bytes = total;
+  host.maximum_queued_bytes = std::max(host.maximum_queued_bytes, queued_bytes);
+  host.maximum_queued_frames = std::max(host.maximum_queued_frames, outgoing.size());
+  if (result.close) {
+    closing = true;
+    timer.cancel();
+  }
+  if (idle && !outgoing.empty()) {
+    write();
+  } else if (idle && closing) {
+    close();
+  }
+}
+void Connection::write() {
+  write_deadline.expires_after(std::chrono::seconds(5));
+  const auto expires = write_deadline.expiry();
+  write_deadline.async_wait([self = shared_from_this(), expires](beast::error_code error) {
+    if (!error && self->write_deadline.expiry() == expires) {
+      self->stop();
+    }
+  });
+  ws.async_write(asio::buffer(outgoing.front()),
+                 [self = shared_from_this()](beast::error_code error, std::size_t) {
+                   if (self->stopped) {
+                     return;
+                   }
+                   // Changing the expiry also disarms a handler already queued to run.
+                   self->write_deadline.expires_at(std::chrono::steady_clock::time_point::max());
+                   if (error) {
+                     self->stop();
+                     return;
+                   }
+                   self->queued_bytes -= self->outgoing.front().size();
+                   self->outgoing.pop_front();
+                   if (!self->outgoing.empty()) {
+                     self->write();
+                   } else if (self->closing) {
+                     self->close();
+                   }
+                 });
+}
+void Connection::close() {
+  // A non-cooperating peer cannot retain the connection indefinitely.
+  timer.expires_after(std::chrono::seconds(2));
+  timer.async_wait([self = shared_from_this()](beast::error_code error) {
+    if (!error) {
+      self->stop();
+    }
+  });
+  ws.async_close(close_code, [self = shared_from_this()](beast::error_code) { self->stop(); });
+}
+void Connection::stop() {
+  if (stopped) {
+    return;
+  }
+  stopped = true;
+  timer.cancel();
+  write_deadline.cancel();
+  app.disconnect();
+  beast::error_code ignored;
+  beast::get_lowest_layer(ws).socket().shutdown(tcp::socket::shutdown_both, ignored);
+  beast::get_lowest_layer(ws).socket().close(ignored);
+  ++host.closed;
+  if (upgraded) {
+    ++host.websocket_closed;
+    std::cout << "{\"event\":\"socket-close\",\"connection\":" << id << "}" << std::endl;
+  }
+  host.connections.erase(shared_from_this());
+}
+int main(int argc, char** argv) {
+  try {
+    std::string listen_ip = "127.0.0.1";
+    unsigned port = 8491;
+    std::string database;
+    std::string data = "data";
+    std::string origin;
+    bool manual_clock{};
+    std::int64_t publish_elapsed{};
+    std::uint64_t queue_overflows{}, projection_failures{};
+    std::size_t maximum_queued_bytes{}, maximum_queued_frames{};
+    for (int i = 1; i < argc; ++i) {
+      const std::string argument = argv[i];
+      if (i + 1 >= argc) {
+        throw std::runtime_error("Missing option value");
+      }
+      if (argument == "--host") {
+        listen_ip = argv[++i];
+      } else if (argument == "--port") {
+        port = std::stoul(argv[++i]);
+      } else if (argument == "--database") {
+        database = argv[++i];
+      } else if (argument == "--data") {
+        data = argv[++i];
+      } else if (argument == "--origin") {
+        origin = argv[++i];
+      } else {
+        throw std::runtime_error("Unknown host option");
+      }
+    }
+    if (port > 65535) {
+      throw std::runtime_error("Invalid port");
+    }
+    beast::error_code address_error;
+    const auto address = asio::ip::make_address(listen_ip, address_error);
+    if (address_error) {
+      throw std::runtime_error("Invalid listen IP address");
+    }
+    const std::filesystem::path data_root = data;
+    const auto identity = florr::app::load_identity(data_root);
+    if (database.empty()) {
+      database = (data_root / "local" / "guests.sqlite").string();
+    }
+    std::cout << florr::app::startup_record(identity) << std::endl;
+    Host host(address, static_cast<unsigned short>(port), database, origin, identity);
+    asio::signal_set signals(host.io, SIGINT, SIGTERM);
+    signals.async_wait([&host](beast::error_code, int) { host.io.stop(); });
+    host.accept();
+    std::cout << "{\"event\":\"listening\",\"host\":\""
+              << host.listener.local_endpoint().address().to_string()
+              << "\",\"port\":" << host.listener.local_endpoint().port()
+              << ",\"build\":\"" << identity.client.build << "\",\"revision\":\""
+              << florr::catalog::build_info().revision << "\"}" << std::endl;
+    host.io.run();
+  } catch (const std::exception& error) {
+    std::cerr << error.what() << std::endl;
+    return 1;
+  }
+}

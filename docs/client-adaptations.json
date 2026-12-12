@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 1,
+  "buildHash": "52618caec8c835bda88ce34c17aa6214ef3f7f84",
+  "kind": "network-compatibility-only",
+  "original": {
+    "path": "reference/52618cae/client.js",
+    "bytes": 133694,
+    "sha256": "bb8c221a1c41953eb40351d2a4ee8b8eaffdba5e81a8b8c5528d0b80a40852ef"
+  },
+  "derived": {
+    "bytes": 133742,
+    "sha256": "309c7de63084c5b55673f1fd20ec6b609db4122d1af3f4162b389f4afde76580"
+  },
+  "wasm": {
+    "changed": false,
+    "sha256": "049ab99c570f9209b7b4ebfdd3f772c05751bebf1ab0fb78618e40c376262f42"
+  },
+  "changes": [
+    {
+      "id": "http-discovery-url",
+      "before": "var n=y(h),q=a+112,t=y(q);",
+      "after": "var n=window.__worldLocal.http(y(h)),q=a+112,t=y(q);",
+      "purpose": "Rewrite only recovered discovery URLs before the original XMLHttpRequest.open.",
+      "expectedMatches": 1,
+      "matches": 1,
+      "sourceUtf8Offset": 27324
+    },
+    {
+      "id": "websocket-url-before-validation",
+      "before": "4612512:a=>{a=y(a);var b=new WebSocket(a);",
+      "after": "4612512:a=>{a=window.__worldLocal.socket(y(a));var b=new WebSocket(a);",
+      "purpose": "Map the socket URL before construction and preserve the original hostname comparison.",
+      "expectedMatches": 1,
+      "matches": 1,
+      "sourceUtf8Offset": 38864
+    },
+    {
+      "id": "startup-hostname",
+      "before": "4625081:()=>R(location.hostname)",
+      "after": "4625081:()=>R(\"localhost\")",
+      "purpose": "Use the supported startup hostname while retaining the real page origin and Passkey RP ID.",
+      "expectedMatches": 1,
+      "matches": 1,
+      "sourceUtf8Offset": 48319
+    }
+  ],
+  "requiredCompanion": "web/local.js",
+  "limitations": ["This adaptation does not implement or bypass any gameplay decoder."]
+}

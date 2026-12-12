@@ -1,0 +1,1398 @@
+{
+  "schemaVersion": 3,
+  "kind": "projection-field-dictionary",
+  "buildHash": "52618caec8c835bda88ce34c17aa6214ef3f7f84",
+  "previousBuildHash": "8dc46ade67d906996cddb2913fa0dda2966e98be",
+  "wasmSha256": "049ab99c570f9209b7b4ebfdd3f772c05751bebf1ab0fb78618e40c376262f42",
+  "watSha256": "0361364933d2619569c106bb68c18b1e54d78359f4edbe75440b8b362d1535f5",
+  "specification": "protocol/builds/52618cae.json",
+  "evidence": "reference/52618cae/evidence/entity/projection-fields.json",
+  "scope": "47 named application fields; the minimal radius+transform full layout only. Other native branches remain unclaimed.",
+  "tagEncoding": {
+    "kind": "positive delta XOR1 varuint",
+    "xor": 1,
+    "terminatorRaw": 1
+  },
+  "entityHeader": {
+    "xor": 203,
+    "decodedBits": {
+      "xor_mask": 203,
+      "full": 1,
+      "arriving": 128,
+      "skip_component_list": 64,
+      "component_bitmask": 16,
+      "extended": 2
+    },
+    "wireValues": {
+      "sparse": 203,
+      "full": 202,
+      "fullArriving": 74
+    }
+  },
+  "initialFullEntity": {
+    "componentIds": [
+      4,
+      7
+    ],
+    "componentStreamHex": "050201",
+    "equivalentFixedU32ComponentMask": 72,
+    "componentMaskValueEncoding": "raw_u32le",
+    "body": [
+      {
+        "name": "radius_flags",
+        "type": "B"
+      },
+      {
+        "name": "radius",
+        "type": "f"
+      },
+      {
+        "name": "x",
+        "type": "f"
+      },
+      {
+        "name": "y",
+        "type": "f"
+      },
+      {
+        "name": "parent",
+        "type": "I"
+      },
+      {
+        "name": "angle",
+        "type": "H"
+      }
+    ],
+    "acceptedMasks": [
+      72
+    ],
+    "reader": 1568
+  },
+  "fields": [
+    {
+      "name": "health",
+      "id": 1,
+      "wireType": "B",
+      "previousBuildId": 4,
+      "component": "health",
+      "componentId": 1,
+      "source": {
+        "artifact": "reference/52618cae/client.wasm",
+        "audit": "reference/52618cae/evidence/entity/projection-fields.json",
+        "reader": {
+          "function": 1568,
+          "lines": [
+            27991,
+            28037
+          ],
+          "contextSha256": "58b7cff1690482b44acd7d6bee57a19e1805fda301a495f26541d9f40a4af743"
+        },
+        "getter": 1067,
+        "destinationOffset": 12,
+        "destinationBase": "component"
+      },
+      "confidence": "native-consumer-proved",
+      "consumerEvidence": "reference/52618cae/evidence/entity/health-audit.json",
+      "decoderStatus": "original-runtime-proved",
+      "runtimeEvidence": "reference/52618cae/evidence/entity/world-runtime-samples.json#all-47-sparse-fields-distinct-destinations"
+    },
+    {
+      "name": "shield",
+      "id": 2,
+      "wireType": "B",
+      "previousBuildId": 5,
+      "component": "health",
+      "componentId": 1,
+      "source": {
+        "artifact": "reference/52618cae/client.wasm",
+        "audit": "reference/52618cae/evidence/entity/projection-fields.json",
+        "reader": {
+          "function": 1568,
+          "lines": [
+            28038,
+            28084
+          ],
+          "contextSha256": "cb808f3072b43b532e5a34a59e7959bf38be8d53cbe3c3dbe571f96c376d6b4b"
+        },
+        "getter": 1067,
+        "destinationOffset": 13,
+        "destinationBase": "component"
+      },
+      "confidence": "native-consumer-proved",
+      "consumerEvidence": "reference/52618cae/evidence/entity/health-audit.json",
+      "decoderStatus": "original-runtime-proved",
+      "runtimeEvidence": "reference/52618cae/evidence/entity/world-runtime-samples.json#all-47-sparse-fields-distinct-destinations"
+    },
+    {
+      "name": "health_flags",
+      "id": 3,
+      "wireType": "B",
+      "previousBuildId": 3,
+      "component": "health",
+      "componentId": 1,
+      "source": {
+        "artifact": "reference/52618cae/client.wasm",
+        "audit": "reference/52618cae/evidence/entity/projection-fields.json",
+        "reader": {
+          "function": 1568,
+          "lines": [
+            28085,
+            28131
+          ],
+          "contextSha256": "f1b63474131a8a28c3079bd0e0554392dafa641c253768f219fff963ec2255a3"
+        },
+        "getter": 1067,
+        "destinationOffset": 14,
+        "destinationBase": "component"
+      },
+      "confidence": "native-consumer-proved",
+      "consumerEvidence": "reference/52618cae/evidence/entity/health-audit.json",
+      "decoderStatus": "original-runtime-proved",
+      "runtimeEvidence": "reference/52618cae/evidence/entity/world-runtime-samples.json#all-47-sparse-fields-distinct-destinations"
+    },
+    {
+      "name": "gaze",
+      "id": 6,
+      "wireType": "B",
+      "previousBuildId": 17,
+      "component": "player",
+      "componentId": 2,
+      "source": {
+        "artifact": "reference/52618cae/client.wasm",
+        "audit": "reference/52618cae/evidence/entity/projection-fields.json",
+        "reader": {
+          "function": 1568,
+          "lines": [
+            28744,
+            28790
+          ],
+          "contextSha256": "4937a64f8b1134569b8774266786e14cb77d77cee979b930ab733c7e09c5cb71"
+        },
+        "getter": 650,
+        "destinationOffset": 15,
+        "destinationBase": "component"
+      },
+      "confidence": "native-consumer-proved",
+      "consumerEvidence": "reference/52618cae/evidence/entity/player-recharge-audit.json",
+      "decoderStatus": "original-runtime-proved",
+      "runtimeEvidence": "reference/52618cae/evidence/entity/world-runtime-samples.json#all-47-sparse-fields-distinct-destinations"
+    },
+    {
+      "name": "flower_flags",
+      "id": 8,
+      "wireType": "varuint",
+      "previousBuildId": 19,
+      "component": "player",
+      "componentId": 2,
+      "source": {
+        "artifact": "reference/52618cae/client.wasm",
+        "audit": "reference/52618cae/evidence/entity/projection-fields.json",
+        "reader": {
+          "function": 1568,
+          "lines": [
+            28838,
+            29231
+          ],
+          "contextSha256": "3f737773850ab85d3321e793d9830ec8f240a46f249a05b2b3bab8578519aed0"
+        },
+        "getter": 650,
+        "destinationOffset": 20,
+        "destinationBase": "component"
+      },
+      "confidence": "native-consumer-proved",
+      "consumerEvidence": "reference/52618cae/evidence/entity/player-recharge-audit.json",
+      "decoderStatus": "original-runtime-proved",
+      "runtimeEvidence": "reference/52618cae/evidence/entity/world-runtime-samples.json#all-47-sparse-fields-distinct-destinations"
+    },
+    {
+      "name": "talents",
+      "id": 12,
+      "wireType": "bytes14",
+      "previousBuildId": 26,
+      "component": "player",
+      "componentId": 2,
+      "source": {
+        "artifact": "reference/52618cae/client.wasm",
+        "audit": "reference/52618cae/evidence/entity/projection-fields.json",
+        "reader": {
+          "function": 1568,
+          "lines": [
+            29720,
+            29810
+          ],
+          "contextSha256": "8591b0bc1e82c405cd12af6e1475ceb186a11cd4b0d018a852763a75bc69a797"
+        },
+        "getter": 650,
+        "destinationOffset": 33,
+        "destinationBase": "component"
+      },
+      "confidence": "original-runtime-decoder-proved",
+      "consumerEvidence": "Decoder destination independently executed in the original Wasm; semantic consumer details are recorded in the runtime audit where reviewed.",
+      "decoderStatus": "original-runtime-proved",
+      "runtimeEvidence": "reference/52618cae/evidence/entity/world-runtime-samples.json#all-47-sparse-fields-distinct-destinations"
+    },
+    {
+      "name": "equipment",
+      "id": 14,
+      "wireType": "equipment",
+      "previousBuildId": 28,
+      "component": "player",
+      "componentId": 2,
+      "source": {
+        "artifact": "reference/52618cae/client.wasm",
+        "audit": "reference/52618cae/evidence/entity/projection-fields.json",
+        "reader": {
+          "function": 1568,
+          "lines": [
+            29877,
+            30299
+          ],
+          "contextSha256": "7c6bfb036223d81f6fc81cb31192a3b62a8f7cdab92c12341b3be2eafa7de417"
+        },
+        "getter": 650,
+        "destinationOffset": 52,
+        "destinationBase": "component"
+      },
+      "confidence": "original-runtime-decoder-proved",
+      "consumerEvidence": "Decoder destination independently executed in the original Wasm; semantic consumer details are recorded in the runtime audit where reviewed.",
+      "decoderStatus": "original-runtime-proved",
+      "runtimeEvidence": "reference/52618cae/evidence/entity/world-runtime-samples.json#all-47-sparse-fields-distinct-destinations"
+    },
+    {
+      "name": "petal_flags",
+      "id": 17,
+      "wireType": "B",
+      "previousBuildId": 7,
+      "component": "petal",
+      "componentId": 3,
+      "source": {
+        "artifact": "reference/52618cae/client.wasm",
+        "audit": "reference/52618cae/evidence/entity/projection-fields.json",
+        "reader": {
+          "function": 1568,
+          "lines": [
+            30461,
+            30507
+          ],
+          "contextSha256": "d4d0f2bda3384e1bc34145c3bd96c7dc7a4547533c2f5d91e456f649f2d78f89"
+        },
+        "getter": 1241,
+        "destinationOffset": 12,
+        "destinationBase": "component"
+      },
+      "confidence": "original-runtime-decoder-proved",
+      "consumerEvidence": "Decoder destination independently executed in the original Wasm; semantic consumer details are recorded in the runtime audit where reviewed.",
+      "decoderStatus": "original-runtime-proved",
+      "runtimeEvidence": "reference/52618cae/evidence/entity/world-runtime-samples.json#all-47-sparse-fields-distinct-destinations"
+    },
+    {
+      "name": "petal_descriptor",
+      "id": 18,
+      "wireType": "descriptor",
+      "previousBuildId": 6,
+      "component": "petal",
+      "componentId": 3,
+      "source": {
+        "artifact": "reference/52618cae/client.wasm",
+        "audit": "reference/52618cae/evidence/entity/projection-fields.json",
+        "reader": {
+          "function": 1568,
+          "lines": [
+            30508,
+            30521
+          ],
+          "contextSha256": "28a67b72375b4e8b4c10ab9fb46374570d8794b0afc5c79a0ebf289fb84121c2"
+        },
+        "getter": 1241,
+        "destinationOffset": 13,
+        "destinationBase": "component"
+      },
+      "confidence": "original-runtime-decoder-proved",
+      "consumerEvidence": "Decoder destination independently executed in the original Wasm; semantic consumer details are recorded in the runtime audit where reviewed.",
+      "decoderStatus": "original-runtime-proved",
+      "runtimeEvidence": "reference/52618cae/evidence/entity/world-runtime-samples.json#all-47-sparse-fields-distinct-destinations"
+    },
+    {
+      "name": "radius",
+      "id": 20,
+      "wireType": "f",
+      "previousBuildId": 1,
+      "component": "radius",
+      "componentId": 4,
+      "source": {
+        "artifact": "reference/52618cae/client.wasm",
+        "audit": "reference/52618cae/evidence/entity/projection-fields.json",
+        "reader": {
+          "function": 1568,
+          "lines": [
+            30569,
+            30682
+          ],
+          "contextSha256": "bd07626f9ad614a5863c7fd784786b7382eb1d6885382ea2e196e652fb5ef9fb"
+        },
+        "getter": 1240,
+        "destinationOffset": 16,
+        "destinationBase": "component"
+      },
+      "confidence": "original-runtime-decoder-proved",
+      "consumerEvidence": "Decoder destination independently executed in the original Wasm; semantic consumer details are recorded in the runtime audit where reviewed.",
+      "decoderStatus": "original-runtime-proved",
+      "runtimeEvidence": "reference/52618cae/evidence/entity/world-runtime-samples.json#all-47-sparse-fields-distinct-destinations"
+    },
+    {
+      "name": "slot_counter",
+      "id": 21,
+      "wireType": "varuint",
+      "previousBuildId": 12,
+      "component": "recharge",
+      "componentId": 5,
+      "source": {
+        "artifact": "reference/52618cae/client.wasm",
+        "audit": "reference/52618cae/evidence/entity/projection-fields.json",
+        "reader": {
+          "function": 1568,
+          "lines": [
+            30683,
+            31076
+          ],
+          "contextSha256": "aacc6818e4b624d1406e489c74b569ab5565716cfcf1737646f8e8e146c03094"
+        },
+        "getter": 840,
+        "destinationOffset": 12,
+        "destinationBase": "component"
+      },
+      "confidence": "native-consumer-proved",
+      "consumerEvidence": "reference/52618cae/evidence/entity/player-recharge-audit.json",
+      "decoderStatus": "original-runtime-proved",
+      "runtimeEvidence": "reference/52618cae/evidence/entity/world-runtime-samples.json#all-47-sparse-fields-distinct-destinations"
+    },
+    {
+      "name": "slot_recharge",
+      "id": 22,
+      "wireType": "varuint",
+      "previousBuildId": 11,
+      "component": "recharge",
+      "componentId": 5,
+      "source": {
+        "artifact": "reference/52618cae/client.wasm",
+        "audit": "reference/52618cae/evidence/entity/projection-fields.json",
+        "reader": {
+          "function": 1568,
+          "lines": [
+            31077,
+            31404
+          ],
+          "contextSha256": "bf3c7bc5e6a20755e5efafa0b8dbcbbcc07783c3e224b98ca322532a560b0ad9"
+        },
+        "getter": 840,
+        "destinationOffset": 16,
+        "destinationBase": "component"
+      },
+      "confidence": "original-runtime-decoder-proved",
+      "consumerEvidence": "Decoder destination independently executed in the original Wasm; semantic consumer details are recorded in the runtime audit where reviewed.",
+      "decoderStatus": "original-runtime-proved",
+      "runtimeEvidence": "reference/52618cae/evidence/entity/world-runtime-samples.json#all-47-sparse-fields-distinct-destinations"
+    },
+    {
+      "name": "slot_health",
+      "id": 23,
+      "wireType": "B",
+      "previousBuildId": 8,
+      "component": "recharge",
+      "componentId": 5,
+      "source": {
+        "artifact": "reference/52618cae/client.wasm",
+        "audit": "reference/52618cae/evidence/entity/projection-fields.json",
+        "reader": {
+          "function": 1568,
+          "lines": [
+            31405,
+            31451
+          ],
+          "contextSha256": "bbcbc8080e1248e3c03d595cba7b2aaf0e1f758d030d2513dd22250d77bbe093"
+        },
+        "getter": 840,
+        "destinationOffset": 18,
+        "destinationBase": "component"
+      },
+      "confidence": "native-consumer-proved",
+      "consumerEvidence": "reference/52618cae/evidence/entity/player-recharge-audit.json",
+      "decoderStatus": "original-runtime-proved",
+      "runtimeEvidence": "reference/52618cae/evidence/entity/world-runtime-samples.json#all-47-sparse-fields-distinct-destinations"
+    },
+    {
+      "name": "slot_index",
+      "id": 24,
+      "wireType": "B",
+      "previousBuildId": 10,
+      "component": "recharge",
+      "componentId": 5,
+      "source": {
+        "artifact": "reference/52618cae/client.wasm",
+        "audit": "reference/52618cae/evidence/entity/projection-fields.json",
+        "reader": {
+          "function": 1568,
+          "lines": [
+            31452,
+            31498
+          ],
+          "contextSha256": "6b81590d90e0728bebf163b0e1a255aa3c8a85e2c5c2d3198c0e7a6923084b72"
+        },
+        "getter": 840,
+        "destinationOffset": 19,
+        "destinationBase": "component"
+      },
+      "confidence": "native-consumer-proved",
+      "consumerEvidence": "reference/52618cae/evidence/entity/player-recharge-audit.json",
+      "decoderStatus": "original-runtime-proved",
+      "runtimeEvidence": "reference/52618cae/evidence/entity/world-runtime-samples.json#all-47-sparse-fields-distinct-destinations"
+    },
+    {
+      "name": "slot_flags",
+      "id": 25,
+      "wireType": "B",
+      "previousBuildId": 13,
+      "component": "recharge",
+      "componentId": 5,
+      "source": {
+        "artifact": "reference/52618cae/client.wasm",
+        "audit": "reference/52618cae/evidence/entity/projection-fields.json",
+        "reader": {
+          "function": 1568,
+          "lines": [
+            31499,
+            31552
+          ],
+          "contextSha256": "e7b3886b39f572709ad3a9ce3504ca33856f0f655b120fd026ba213a564fd1e2"
+        },
+        "getter": 840,
+        "destinationOffset": 20,
+        "destinationBase": "component"
+      },
+      "confidence": "original-runtime-decoder-proved",
+      "consumerEvidence": "Decoder destination independently executed in the original Wasm; semantic consumer details are recorded in the runtime audit where reviewed.",
+      "decoderStatus": "original-runtime-proved",
+      "runtimeEvidence": "reference/52618cae/evidence/entity/world-runtime-samples.json#all-47-sparse-fields-distinct-destinations"
+    },
+    {
+      "name": "slot_petals",
+      "id": 26,
+      "wireType": "indexed_handles8",
+      "previousBuildId": 9,
+      "component": "recharge",
+      "componentId": 5,
+      "source": {
+        "artifact": "reference/52618cae/client.wasm",
+        "audit": "reference/52618cae/evidence/entity/projection-fields.json",
+        "reader": {
+          "function": 1568,
+          "lines": [
+            31553,
+            32197
+          ],
+          "contextSha256": "47ebcf9e139af56b2019cda35e677063230f80cf20defefc7a11e6c2be03c74e"
+        },
+        "getter": 840,
+        "destinationOffset": 24,
+        "destinationBase": "component"
+      },
+      "confidence": "original-runtime-decoder-proved",
+      "consumerEvidence": "Decoder destination independently executed in the original Wasm; semantic consumer details are recorded in the runtime audit where reviewed.",
+      "decoderStatus": "original-runtime-proved",
+      "runtimeEvidence": "reference/52618cae/evidence/entity/world-runtime-samples.json#all-47-sparse-fields-distinct-destinations"
+    },
+    {
+      "name": "render_layer",
+      "id": 27,
+      "wireType": "B",
+      "previousBuildId": 14,
+      "component": "style",
+      "componentId": 6,
+      "source": {
+        "artifact": "reference/52618cae/client.wasm",
+        "audit": "reference/52618cae/evidence/entity/projection-fields.json",
+        "reader": {
+          "function": 1568,
+          "lines": [
+            32198,
+            32244
+          ],
+          "contextSha256": "12eb3622fc71c1bae9cb67aebf99785cd615f5272e08d301eef20d4cd832125d"
+        },
+        "getter": 1239,
+        "destinationOffset": 12,
+        "destinationBase": "component"
+      },
+      "confidence": "original-runtime-decoder-proved",
+      "consumerEvidence": "Decoder destination independently executed in the original Wasm; semantic consumer details are recorded in the runtime audit where reviewed.",
+      "decoderStatus": "original-runtime-proved",
+      "runtimeEvidence": "reference/52618cae/evidence/entity/world-runtime-samples.json#all-47-sparse-fields-distinct-destinations"
+    },
+    {
+      "name": "render_flags",
+      "id": 28,
+      "wireType": "B",
+      "previousBuildId": 15,
+      "component": "style",
+      "componentId": 6,
+      "source": {
+        "artifact": "reference/52618cae/client.wasm",
+        "audit": "reference/52618cae/evidence/entity/projection-fields.json",
+        "reader": {
+          "function": 1568,
+          "lines": [
+            32245,
+            32291
+          ],
+          "contextSha256": "a63eee6729f34895e669ecdb79984a472fadf50459ecc0d5cf0b32c77cff5bc7"
+        },
+        "getter": 1239,
+        "destinationOffset": 13,
+        "destinationBase": "component"
+      },
+      "confidence": "original-runtime-decoder-proved",
+      "consumerEvidence": "Decoder destination independently executed in the original Wasm; semantic consumer details are recorded in the runtime audit where reviewed.",
+      "decoderStatus": "original-runtime-proved",
+      "runtimeEvidence": "reference/52618cae/evidence/entity/world-runtime-samples.json#all-47-sparse-fields-distinct-destinations"
+    },
+    {
+      "name": "position_x",
+      "id": 29,
+      "wireType": "f",
+      "previousBuildId": 29,
+      "component": "transform",
+      "componentId": 7,
+      "source": {
+        "artifact": "reference/52618cae/client.wasm",
+        "audit": "reference/52618cae/evidence/entity/projection-fields.json",
+        "reader": {
+          "function": 1568,
+          "lines": [
+            32292,
+            32373
+          ],
+          "contextSha256": "de0d64f4e3377164b9ad8c395c638b75175a9109c0db7c0ade30a4e6ea65829c"
+        },
+        "getter": 970,
+        "destinationOffset": 12,
+        "destinationBase": "component"
+      },
+      "confidence": "native-consumer-proved",
+      "consumerEvidence": "reference/52618cae/evidence/entity/axis-audit.json",
+      "decoderStatus": "original-runtime-proved",
+      "runtimeEvidence": "reference/52618cae/evidence/entity/world-runtime-samples.json#all-47-sparse-fields-distinct-destinations"
+    },
+    {
+      "name": "position_y",
+      "id": 30,
+      "wireType": "f",
+      "previousBuildId": 32,
+      "component": "transform",
+      "componentId": 7,
+      "source": {
+        "artifact": "reference/52618cae/client.wasm",
+        "audit": "reference/52618cae/evidence/entity/projection-fields.json",
+        "reader": {
+          "function": 1568,
+          "lines": [
+            32374,
+            32455
+          ],
+          "contextSha256": "7c8af75e81a50cd9ed038a50c7ddb70988f8d550301df7f59c9ff5720c49512b"
+        },
+        "getter": 970,
+        "destinationOffset": 16,
+        "destinationBase": "component"
+      },
+      "confidence": "native-consumer-proved",
+      "consumerEvidence": "reference/52618cae/evidence/entity/axis-audit.json",
+      "decoderStatus": "original-runtime-proved",
+      "runtimeEvidence": "reference/52618cae/evidence/entity/world-runtime-samples.json#all-47-sparse-fields-distinct-destinations"
+    },
+    {
+      "name": "angle",
+      "id": 32,
+      "wireType": "H",
+      "previousBuildId": 31,
+      "component": "transform",
+      "componentId": 7,
+      "source": {
+        "artifact": "reference/52618cae/client.wasm",
+        "audit": "reference/52618cae/evidence/entity/projection-fields.json",
+        "reader": {
+          "function": 1568,
+          "lines": [
+            32725,
+            32805
+          ],
+          "contextSha256": "f57514091dba74a3aca5cc46d429c576bb91226ab2de7a4948e5d9c3989d5717"
+        },
+        "getter": 970,
+        "destinationOffset": 32,
+        "destinationBase": "component"
+      },
+      "confidence": "native-consumer-proved",
+      "consumerEvidence": "reference/52618cae/evidence/entity/axis-audit.json",
+      "decoderStatus": "original-runtime-proved",
+      "runtimeEvidence": "reference/52618cae/evidence/entity/world-runtime-samples.json#all-47-sparse-fields-distinct-destinations"
+    },
+    {
+      "name": "loot_flags",
+      "id": 33,
+      "wireType": "B",
+      "previousBuildId": 91,
+      "component": "loot",
+      "componentId": 8,
+      "source": {
+        "artifact": "reference/52618cae/client.wasm",
+        "audit": "reference/52618cae/evidence/entity/projection-fields.json",
+        "reader": {
+          "function": 1568,
+          "lines": [
+            32806,
+            32852
+          ],
+          "contextSha256": "41fd8f662ca70b7028ff74e16a4cae55fa3efb8bb079c9c15dec4c8f01898687"
+        },
+        "getter": 1066,
+        "destinationOffset": 12,
+        "destinationBase": "component"
+      },
+      "confidence": "native-consumer-proved",
+      "consumerEvidence": "reference/52618cae/evidence/runtime/runtime-audit.json#directConsumers",
+      "decoderStatus": "original-runtime-proved",
+      "runtimeEvidence": "reference/52618cae/evidence/entity/world-runtime-samples.json#all-47-sparse-fields-distinct-destinations"
+    },
+    {
+      "name": "loot_descriptor",
+      "id": 34,
+      "wireType": "loot_descriptor",
+      "previousBuildId": 90,
+      "component": "loot",
+      "componentId": 8,
+      "source": {
+        "artifact": "reference/52618cae/client.wasm",
+        "audit": "reference/52618cae/evidence/entity/projection-fields.json",
+        "reader": {
+          "function": 1568,
+          "lines": [
+            32853,
+            33254
+          ],
+          "contextSha256": "ef37041caac351b74336a8aca72f64980e108602b799f61ba5fb6ef3cf8c745f"
+        },
+        "getter": 1066,
+        "destinationOffset": 13,
+        "destinationBase": "component"
+      },
+      "confidence": "original-runtime-decoder-proved",
+      "consumerEvidence": "Decoder destination independently executed in the original Wasm; semantic consumer details are recorded in the runtime audit where reviewed.",
+      "decoderStatus": "original-runtime-proved",
+      "runtimeEvidence": "reference/52618cae/evidence/entity/world-runtime-samples.json#all-47-sparse-fields-distinct-destinations"
+    },
+    {
+      "name": "loot_count",
+      "id": 35,
+      "wireType": "varuint",
+      "previousBuildId": 89,
+      "component": "loot",
+      "componentId": 8,
+      "source": {
+        "artifact": "reference/52618cae/client.wasm",
+        "audit": "reference/52618cae/evidence/entity/projection-fields.json",
+        "reader": {
+          "function": 1568,
+          "lines": [
+            33255,
+            33648
+          ],
+          "contextSha256": "109751a232f7cfd128b39245b6e1adce49a77f9bc25a26456da72f58af26d8a6"
+        },
+        "getter": 1066,
+        "destinationOffset": 16,
+        "destinationBase": "component"
+      },
+      "confidence": "original-runtime-decoder-proved",
+      "consumerEvidence": "Decoder destination independently executed in the original Wasm; semantic consumer details are recorded in the runtime audit where reviewed.",
+      "decoderStatus": "original-runtime-proved",
+      "runtimeEvidence": "reference/52618cae/evidence/entity/world-runtime-samples.json#all-47-sparse-fields-distinct-destinations"
+    },
+    {
+      "name": "mob_state",
+      "id": 38,
+      "wireType": "B",
+      "previousBuildId": 44,
+      "component": "mob_state",
+      "componentId": 10,
+      "source": {
+        "artifact": "reference/52618cae/client.wasm",
+        "audit": "reference/52618cae/evidence/entity/projection-fields.json",
+        "reader": {
+          "function": 1568,
+          "lines": [
+            33992,
+            34038
+          ],
+          "contextSha256": "ac56f18021ae7b89d75eb86aab1e43d9d8cc3895ce8b121fd7f5b1d6f01c86da"
+        },
+        "getter": 1544,
+        "destinationOffset": 12,
+        "destinationBase": "component"
+      },
+      "confidence": "native-consumer-proved",
+      "consumerEvidence": "reference/52618cae/evidence/entity/web-animation-audit.json",
+      "decoderStatus": "original-runtime-proved",
+      "runtimeEvidence": "reference/52618cae/evidence/entity/world-runtime-samples.json#all-47-sparse-fields-distinct-destinations"
+    },
+    {
+      "name": "map_resource",
+      "id": 40,
+      "wireType": "pair",
+      "previousBuildId": 92,
+      "component": "region",
+      "componentId": 11,
+      "source": {
+        "artifact": "reference/52618cae/client.wasm",
+        "audit": "reference/52618cae/evidence/entity/projection-fields.json",
+        "reader": {
+          "function": 1568,
+          "lines": [
+            34232,
+            34299
+          ],
+          "contextSha256": "f085557412f223c43a0f76c0b36e43e77e44baa0cca77628b4474a6dcbb218e8"
+        },
+        "getter": 1065,
+        "destinationOffset": 24,
+        "destinationBase": "component"
+      },
+      "confidence": "original-runtime-decoder-proved",
+      "consumerEvidence": "Decoder destination independently executed in the original Wasm; semantic consumer details are recorded in the runtime audit where reviewed.",
+      "decoderStatus": "original-runtime-proved",
+      "runtimeEvidence": "reference/52618cae/evidence/entity/world-runtime-samples.json#all-47-sparse-fields-distinct-destinations"
+    },
+    {
+      "name": "view_follow",
+      "id": 44,
+      "wireType": "I",
+      "previousBuildId": 56,
+      "component": "view",
+      "componentId": 13,
+      "source": {
+        "artifact": "reference/52618cae/client.wasm",
+        "audit": "reference/52618cae/evidence/entity/projection-fields.json",
+        "reader": {
+          "function": 1568,
+          "lines": [
+            34670,
+            34862
+          ],
+          "contextSha256": "58aef144885f791f81185f2411bbeb691a4e18f0b6d0fc247739a84b3e41779d"
+        },
+        "getter": 729,
+        "destinationOffset": 12,
+        "destinationBase": "component"
+      },
+      "confidence": "original-runtime-decoder-proved",
+      "consumerEvidence": "Decoder destination independently executed in the original Wasm; semantic consumer details are recorded in the runtime audit where reviewed.",
+      "decoderStatus": "original-runtime-proved",
+      "runtimeEvidence": "reference/52618cae/evidence/entity/world-runtime-samples.json#all-47-sparse-fields-distinct-destinations"
+    },
+    {
+      "name": "death_source",
+      "id": 45,
+      "wireType": "death_source",
+      "previousBuildId": 62,
+      "component": "view",
+      "componentId": 13,
+      "source": {
+        "artifact": "reference/52618cae/client.wasm",
+        "audit": "reference/52618cae/evidence/entity/projection-fields.json",
+        "reader": {
+          "function": 1568,
+          "lines": [
+            34863,
+            34870
+          ],
+          "contextSha256": "c1db89640f5f190b0ffcaaa86284923f8200d52cc9ce5637c1b7649ca780128b"
+        },
+        "getter": 729,
+        "destinationOffset": 24,
+        "destinationBase": "component"
+      },
+      "confidence": "original-runtime-decoder-proved",
+      "consumerEvidence": "Decoder destination independently executed in the original Wasm; semantic consumer details are recorded in the runtime audit where reviewed.",
+      "decoderStatus": "original-runtime-proved",
+      "runtimeEvidence": "reference/52618cae/evidence/entity/world-runtime-samples.json#all-47-sparse-fields-distinct-destinations"
+    },
+    {
+      "name": "camera_x",
+      "id": 47,
+      "wireType": "f",
+      "previousBuildId": 55,
+      "component": "view",
+      "componentId": 13,
+      "source": {
+        "artifact": "reference/52618cae/client.wasm",
+        "audit": "reference/52618cae/evidence/entity/projection-fields.json",
+        "reader": {
+          "function": 1568,
+          "lines": [
+            34879,
+            34996
+          ],
+          "contextSha256": "3197b19813c2f238fea3b52764667c0835f3eaa120784744f97f1431b32a521f"
+        },
+        "getter": 729,
+        "destinationOffset": 56,
+        "destinationBase": "component"
+      },
+      "confidence": "original-runtime-decoder-proved",
+      "consumerEvidence": "Decoder destination independently executed in the original Wasm; semantic consumer details are recorded in the runtime audit where reviewed.",
+      "decoderStatus": "original-runtime-proved",
+      "runtimeEvidence": "reference/52618cae/evidence/entity/world-runtime-samples.json#all-47-sparse-fields-distinct-destinations"
+    },
+    {
+      "name": "camera_y",
+      "id": 50,
+      "wireType": "f",
+      "previousBuildId": 63,
+      "component": "view",
+      "componentId": 13,
+      "source": {
+        "artifact": "reference/52618cae/client.wasm",
+        "audit": "reference/52618cae/evidence/entity/projection-fields.json",
+        "reader": {
+          "function": 1568,
+          "lines": [
+            35531,
+            35644
+          ],
+          "contextSha256": "4c9df5f71ec4ff4dc081d447f9786961bb8b660f234604ce2738153c0ee39ea2"
+        },
+        "getter": 729,
+        "destinationOffset": 136,
+        "destinationBase": "component"
+      },
+      "confidence": "original-runtime-decoder-proved",
+      "consumerEvidence": "Decoder destination independently executed in the original Wasm; semantic consumer details are recorded in the runtime audit where reviewed.",
+      "decoderStatus": "original-runtime-proved",
+      "runtimeEvidence": "reference/52618cae/evidence/entity/world-runtime-samples.json#all-47-sparse-fields-distinct-destinations"
+    },
+    {
+      "name": "view_zoom",
+      "id": 51,
+      "wireType": "f",
+      "previousBuildId": 57,
+      "component": "view",
+      "componentId": 13,
+      "source": {
+        "artifact": "reference/52618cae/client.wasm",
+        "audit": "reference/52618cae/evidence/entity/projection-fields.json",
+        "reader": {
+          "function": 1568,
+          "lines": [
+            35645,
+            35710
+          ],
+          "contextSha256": "8fd872b972ede52fc41f429726d9f8e1250152881229aef0da2b0d7d4e7d9ece"
+        },
+        "getter": 729,
+        "destinationOffset": 160,
+        "destinationBase": "component"
+      },
+      "confidence": "original-runtime-decoder-proved",
+      "consumerEvidence": "Decoder destination independently executed in the original Wasm; semantic consumer details are recorded in the runtime audit where reviewed.",
+      "decoderStatus": "original-runtime-proved",
+      "runtimeEvidence": "reference/52618cae/evidence/entity/world-runtime-samples.json#all-47-sparse-fields-distinct-destinations"
+    },
+    {
+      "name": "view_flags",
+      "id": 52,
+      "wireType": "B",
+      "previousBuildId": 60,
+      "component": "view",
+      "componentId": 13,
+      "source": {
+        "artifact": "reference/52618cae/client.wasm",
+        "audit": "reference/52618cae/evidence/entity/projection-fields.json",
+        "reader": {
+          "function": 1568,
+          "lines": [
+            35711,
+            35757
+          ],
+          "contextSha256": "6a7a29a32a0c286a1c84ba3c7f3cd974623dbcfdc0674ba28bd1e2ed5c2cd933"
+        },
+        "getter": 729,
+        "destinationOffset": 164,
+        "destinationBase": "component"
+      },
+      "confidence": "original-runtime-decoder-proved",
+      "consumerEvidence": "Decoder destination independently executed in the original Wasm; semantic consumer details are recorded in the runtime audit where reviewed.",
+      "decoderStatus": "original-runtime-proved",
+      "runtimeEvidence": "reference/52618cae/evidence/entity/world-runtime-samples.json#all-47-sparse-fields-distinct-destinations"
+    },
+    {
+      "name": "effect_flags",
+      "id": 53,
+      "wireType": "H",
+      "previousBuildId": 79,
+      "component": "effects",
+      "componentId": 14,
+      "source": {
+        "artifact": "reference/52618cae/client.wasm",
+        "audit": "reference/52618cae/evidence/entity/projection-fields.json",
+        "reader": {
+          "function": 1568,
+          "lines": [
+            35758,
+            35849
+          ],
+          "contextSha256": "abbe181ec651cfda3c4768c3806530d613b3ec30a64c22e238af9e7d8dcb1c09"
+        },
+        "getter": 900,
+        "destinationOffset": 12,
+        "destinationBase": "component"
+      },
+      "confidence": "original-runtime-decoder-proved",
+      "consumerEvidence": "Decoder destination independently executed in the original Wasm; semantic consumer details are recorded in the runtime audit where reviewed.",
+      "decoderStatus": "original-runtime-proved",
+      "runtimeEvidence": "reference/52618cae/evidence/entity/world-runtime-samples.json#all-47-sparse-fields-distinct-destinations"
+    },
+    {
+      "name": "status_labels",
+      "id": 56,
+      "wireType": "status_labels",
+      "previousBuildId": 81,
+      "component": "effects",
+      "componentId": 14,
+      "source": {
+        "artifact": "reference/52618cae/client.wasm",
+        "audit": "reference/52618cae/evidence/entity/projection-fields.json",
+        "reader": {
+          "function": 1568,
+          "lines": [
+            35985,
+            36505
+          ],
+          "contextSha256": "ed179463f77ac9821b50d2a1c8adb1fce73b8746f9116b2f7cd3a43dfdf57955"
+        },
+        "getter": 900,
+        "destinationOffset": 24,
+        "destinationBase": "component"
+      },
+      "confidence": "original-runtime-decoder-proved",
+      "consumerEvidence": "Decoder destination independently executed in the original Wasm; semantic consumer details are recorded in the runtime audit where reviewed.",
+      "decoderStatus": "original-runtime-proved",
+      "runtimeEvidence": "reference/52618cae/evidence/entity/world-runtime-samples.json#all-47-sparse-fields-distinct-destinations"
+    },
+    {
+      "name": "name",
+      "id": 58,
+      "wireType": "string",
+      "previousBuildId": 52,
+      "component": "name",
+      "componentId": 15,
+      "source": {
+        "artifact": "reference/52618cae/client.wasm",
+        "audit": "reference/52618cae/evidence/entity/projection-fields.json",
+        "reader": {
+          "function": 1568,
+          "lines": [
+            36572,
+            36800
+          ],
+          "contextSha256": "b38341ba5dd401c2f9e04f448287ff7270b669df7881b630dd887259f317a3ef"
+        },
+        "getter": 1238,
+        "destinationOffset": 12,
+        "destinationBase": "component"
+      },
+      "confidence": "native-consumer-proved",
+      "consumerEvidence": "reference/52618cae/evidence/entity/name-audit.json",
+      "decoderStatus": "original-runtime-proved",
+      "runtimeEvidence": "reference/52618cae/evidence/entity/world-runtime-samples.json#all-47-sparse-fields-distinct-destinations"
+    },
+    {
+      "name": "name_metadata",
+      "id": 59,
+      "wireType": "string",
+      "previousBuildId": 51,
+      "component": "name",
+      "componentId": 15,
+      "source": {
+        "artifact": "reference/52618cae/client.wasm",
+        "audit": "reference/52618cae/evidence/entity/projection-fields.json",
+        "reader": {
+          "function": 1568,
+          "lines": [
+            36801,
+            37029
+          ],
+          "contextSha256": "c46a7bb2ce4762ba46932207ccfbdd985f04eb2af1458e94d5fc941d27967db3"
+        },
+        "getter": 1238,
+        "destinationOffset": 24,
+        "destinationBase": "component"
+      },
+      "confidence": "native-consumer-proved",
+      "consumerEvidence": "reference/52618cae/evidence/entity/name-audit.json",
+      "decoderStatus": "original-runtime-proved",
+      "runtimeEvidence": "reference/52618cae/evidence/entity/world-runtime-samples.json#all-47-sparse-fields-distinct-destinations"
+    },
+    {
+      "name": "web_flags",
+      "id": 60,
+      "wireType": "B",
+      "previousBuildId": 100,
+      "component": "web",
+      "componentId": 16,
+      "source": {
+        "artifact": "reference/52618cae/client.wasm",
+        "audit": "reference/52618cae/evidence/entity/projection-fields.json",
+        "reader": {
+          "function": 1568,
+          "lines": [
+            37030,
+            37076
+          ],
+          "contextSha256": "c5f54365fe529ead6beda5e0943a80cb880c38309ea5b7374fa4b76288591689"
+        },
+        "getter": 1542,
+        "destinationOffset": 12,
+        "destinationBase": "component"
+      },
+      "confidence": "native-consumer-proved",
+      "consumerEvidence": "reference/52618cae/evidence/entity/web-animation-audit.json",
+      "decoderStatus": "original-runtime-proved",
+      "runtimeEvidence": "reference/52618cae/evidence/entity/world-runtime-samples.json#all-47-sparse-fields-distinct-destinations"
+    },
+    {
+      "name": "mob_descriptor",
+      "id": 61,
+      "wireType": "descriptor",
+      "previousBuildId": 68,
+      "component": "mob",
+      "componentId": 17,
+      "source": {
+        "artifact": "reference/52618cae/client.wasm",
+        "audit": "reference/52618cae/evidence/entity/projection-fields.json",
+        "reader": {
+          "function": 1568,
+          "lines": [
+            37077,
+            37090
+          ],
+          "contextSha256": "b02a7f94e61857779d46934fe49c77af7212266aff4d94f23b13c2396242791d"
+        },
+        "getter": 1237,
+        "destinationOffset": 12,
+        "destinationBase": "component"
+      },
+      "confidence": "original-runtime-decoder-proved",
+      "consumerEvidence": "Decoder destination independently executed in the original Wasm; semantic consumer details are recorded in the runtime audit where reviewed.",
+      "decoderStatus": "original-runtime-proved",
+      "runtimeEvidence": "reference/52618cae/evidence/entity/world-runtime-samples.json#all-47-sparse-fields-distinct-destinations"
+    },
+    {
+      "name": "mob_flags",
+      "id": 62,
+      "wireType": "B",
+      "previousBuildId": 69,
+      "component": "mob",
+      "componentId": 17,
+      "source": {
+        "artifact": "reference/52618cae/client.wasm",
+        "audit": "reference/52618cae/evidence/entity/projection-fields.json",
+        "reader": {
+          "function": 1568,
+          "lines": [
+            37091,
+            37144
+          ],
+          "contextSha256": "b751b021be4c347dea8450329c05be7a749888ef99c5a8a9ccbe28e293645ac1"
+        },
+        "getter": 1237,
+        "destinationOffset": 14,
+        "destinationBase": "component"
+      },
+      "confidence": "original-runtime-decoder-proved",
+      "consumerEvidence": "Decoder destination independently executed in the original Wasm; semantic consumer details are recorded in the runtime audit where reviewed.",
+      "decoderStatus": "original-runtime-proved",
+      "runtimeEvidence": "reference/52618cae/evidence/entity/world-runtime-samples.json#all-47-sparse-fields-distinct-destinations"
+    },
+    {
+      "name": "portal_color",
+      "id": 70,
+      "wireType": "rgb",
+      "previousBuildId": 45,
+      "component": "portal",
+      "componentId": 20,
+      "source": {
+        "artifact": "reference/52618cae/client.wasm",
+        "audit": "reference/52618cae/evidence/entity/projection-fields.json",
+        "reader": {
+          "function": 1568,
+          "lines": [
+            40239,
+            40347
+          ],
+          "contextSha256": "2ba15db707927929e4ad34895dc09e6a9d7d72e3a048f7c2257e8e682c9ecccc"
+        },
+        "getter": 1541,
+        "destinationOffset": 12,
+        "destinationBase": "component"
+      },
+      "confidence": "original-runtime-decoder-proved",
+      "consumerEvidence": "Decoder destination independently executed in the original Wasm; semantic consumer details are recorded in the runtime audit where reviewed.",
+      "decoderStatus": "original-runtime-proved",
+      "runtimeEvidence": "reference/52618cae/evidence/entity/world-runtime-samples.json#all-47-sparse-fields-distinct-destinations"
+    },
+    {
+      "name": "projectile_type",
+      "id": 88,
+      "wireType": "varuint",
+      "previousBuildId": 70,
+      "component": "projectile",
+      "componentId": 24,
+      "source": {
+        "artifact": "reference/52618cae/client.wasm",
+        "audit": "reference/52618cae/evidence/entity/projection-fields.json",
+        "reader": {
+          "function": 1568,
+          "lines": [
+            48274,
+            48557
+          ],
+          "contextSha256": "e08ec805151b965cbfd2a72e0380e547515eb57dea1050accaddc9b9085f185a"
+        },
+        "getter": 1236,
+        "destinationOffset": 12,
+        "destinationBase": "component"
+      },
+      "confidence": "original-runtime-decoder-proved",
+      "consumerEvidence": "Decoder destination independently executed in the original Wasm; semantic consumer details are recorded in the runtime audit where reviewed.",
+      "decoderStatus": "original-runtime-proved",
+      "runtimeEvidence": "reference/52618cae/evidence/entity/world-runtime-samples.json#all-47-sparse-fields-distinct-destinations"
+    },
+    {
+      "name": "projectile_flags",
+      "id": 89,
+      "wireType": "B",
+      "previousBuildId": 71,
+      "component": "projectile",
+      "componentId": 24,
+      "source": {
+        "artifact": "reference/52618cae/client.wasm",
+        "audit": "reference/52618cae/evidence/entity/projection-fields.json",
+        "reader": {
+          "function": 1568,
+          "lines": [
+            48558,
+            48604
+          ],
+          "contextSha256": "d703fb333d16a07cfbf245ae83bf1b82e2369c48e99d45e731f93d26cf54c053"
+        },
+        "getter": 1236,
+        "destinationOffset": 13,
+        "destinationBase": "component"
+      },
+      "confidence": "original-runtime-decoder-proved",
+      "consumerEvidence": "Decoder destination independently executed in the original Wasm; semantic consumer details are recorded in the runtime audit where reviewed.",
+      "decoderStatus": "original-runtime-proved",
+      "runtimeEvidence": "reference/52618cae/evidence/entity/world-runtime-samples.json#all-47-sparse-fields-distinct-destinations"
+    },
+    {
+      "name": "unix_seconds",
+      "id": 92,
+      "wireType": "d",
+      "previousBuildId": 48,
+      "component": "clock",
+      "componentId": 9,
+      "source": {
+        "artifact": "reference/52618cae/client.wasm",
+        "audit": "reference/52618cae/evidence/entity/projection-fields.json",
+        "reader": {
+          "function": 1568,
+          "lines": [
+            49348,
+            49562
+          ],
+          "contextSha256": "f824993fb08860ed844195ce9691b99b70dcbd4b62f7d91058f30c1b3f93494a"
+        },
+        "getter": null,
+        "destinationOffset": 536,
+        "destinationBase": "renderer owner"
+      },
+      "confidence": "native-consumer-proved",
+      "consumerEvidence": "reference/52618cae/evidence/runtime/clock-audit.json",
+      "decoderStatus": "original-runtime-proved",
+      "runtimeEvidence": "reference/52618cae/evidence/entity/world-runtime-samples.json#all-47-sparse-fields-distinct-destinations"
+    },
+    {
+      "name": "monotonic_milliseconds",
+      "id": 94,
+      "wireType": "d",
+      "previousBuildId": 46,
+      "component": "clock",
+      "componentId": 9,
+      "source": {
+        "artifact": "reference/52618cae/client.wasm",
+        "audit": "reference/52618cae/evidence/entity/projection-fields.json",
+        "reader": {
+          "function": 1568,
+          "lines": [
+            49946,
+            50160
+          ],
+          "contextSha256": "eaebb49340489927f4b2b19ac50ff8557c933f7e8a202b3b13725b3262cccdfa"
+        },
+        "getter": null,
+        "destinationOffset": 560,
+        "destinationBase": "renderer owner"
+      },
+      "confidence": "native-consumer-proved",
+      "consumerEvidence": "reference/52618cae/evidence/runtime/clock-audit.json",
+      "decoderStatus": "original-runtime-proved",
+      "runtimeEvidence": "reference/52618cae/evidence/entity/world-runtime-samples.json#all-47-sparse-fields-distinct-destinations"
+    },
+    {
+      "name": "attached_source",
+      "id": 100,
+      "wireType": "I",
+      "previousBuildId": 101,
+      "component": "attachment",
+      "componentId": 27,
+      "source": {
+        "artifact": "reference/52618cae/client.wasm",
+        "audit": "reference/52618cae/evidence/entity/projection-fields.json",
+        "reader": {
+          "function": 1568,
+          "lines": [
+            52045,
+            52361
+          ],
+          "contextSha256": "01ea94e71a140fea5fd522ea5df8fe3dadc8bc0c863fc27c3c01513e00057c3c"
+        },
+        "getter": null,
+        "destinationOffset": 136,
+        "destinationBase": "entity",
+        "intrusiveNodeOffset": 140
+      },
+      "confidence": "original-runtime-decoder-proved",
+      "consumerEvidence": "Decoder destination independently executed in the original Wasm; semantic consumer details are recorded in the runtime audit where reviewed.",
+      "decoderStatus": "original-runtime-proved",
+      "runtimeEvidence": "reference/52618cae/evidence/entity/world-runtime-samples.json#all-47-sparse-fields-distinct-destinations"
+    },
+    {
+      "name": "petal_owner",
+      "id": 101,
+      "wireType": "I",
+      "previousBuildId": 102,
+      "component": "attachment",
+      "componentId": 27,
+      "source": {
+        "artifact": "reference/52618cae/client.wasm",
+        "audit": "reference/52618cae/evidence/entity/projection-fields.json",
+        "reader": {
+          "function": 1568,
+          "lines": [
+            52362,
+            52678
+          ],
+          "contextSha256": "8611b58e039a5a811f37838b2166732e14c81e8e2dd0cfd0ebbb12f4cfc09565"
+        },
+        "getter": null,
+        "destinationOffset": 148,
+        "destinationBase": "entity",
+        "intrusiveNodeOffset": 152
+      },
+      "confidence": "native-consumer-proved",
+      "consumerEvidence": "reference/52618cae/evidence/runtime/runtime-audit.json#directConsumers",
+      "decoderStatus": "original-runtime-proved",
+      "runtimeEvidence": "reference/52618cae/evidence/entity/world-runtime-samples.json#all-47-sparse-fields-distinct-destinations"
+    },
+    {
+      "name": "segment_leader",
+      "id": 102,
+      "wireType": "I",
+      "previousBuildId": 65,
+      "component": "segment",
+      "componentId": 28,
+      "source": {
+        "artifact": "reference/52618cae/client.wasm",
+        "audit": "reference/52618cae/evidence/entity/projection-fields.json",
+        "reader": {
+          "function": 1568,
+          "lines": [
+            52679,
+            52871
+          ],
+          "contextSha256": "61fd09501772ef3de53846c8879c9dacca5c13c6183b1c1177f42f362049800d"
+        },
+        "getter": 1540,
+        "destinationOffset": 12,
+        "destinationBase": "component"
+      },
+      "confidence": "original-runtime-decoder-proved",
+      "consumerEvidence": "Decoder destination independently executed in the original Wasm; semantic consumer details are recorded in the runtime audit where reviewed.",
+      "decoderStatus": "original-runtime-proved",
+      "runtimeEvidence": "reference/52618cae/evidence/entity/world-runtime-samples.json#all-47-sparse-fields-distinct-destinations"
+    }
+  ],
+  "fixedIntegerEncoding": {
+    "kind": "application_u32_rotl17",
+    "encode": "rotl32(value,17), then little endian",
+    "decode": "rotr32(read_u32le(),17)",
+    "rotateBits": 17,
+    "zeroPreserved": true,
+    "exclusions": [
+      "raw component masks",
+      "physical/compression lengths",
+      "varuint",
+      "f32",
+      "f64"
+    ],
+    "evidence": "reference/52618cae/evidence/protocol/transport-profile-facts.json"
+  },
+  "transformAxes": {
+    "xField": 29,
+    "yField": 30,
+    "xTargetOffset": 160,
+    "yTargetOffset": 176,
+    "firstAxisToWorld": 360,
+    "secondAxisToWorld": 368,
+    "evidence": "reference/52618cae/evidence/entity/REPORT.md"
+  },
+  "snapshotPrefixes": {
+    "beforeDeletedHandles": 1,
+    "afterDeletedHandles": 1,
+    "inBlockBytes": true,
+    "evidence": "reference/52618cae/evidence/entity/entity-spec-fragment.json"
+  },
+  "snapshotTrailer": {
+    "reader": 1568,
+    "separatorBytes": 2,
+    "countedInBlockBytes": false,
+    "evidence": "reference/52618cae/evidence/entity/entity-spec-fragment.json"
+  },
+  "cameraProjection": {
+    "xField": 47,
+    "yField": 50,
+    "wireOrder": [
+      "x",
+      "y"
+    ]
+  },
+  "limitations": [
+    "47 named sparse fields and minimal full mask72 have original-Wasm execution witnesses.",
+    "Unlisted sparse fields and other compound full layouts remain unclaimed.",
+    "Native consumers distinguish the former order-inferred fields; runtime decoder evidence does not substitute for browser rendering acceptance."
+  ],
+  "semanticAuditNote": "Current name, health, clock and Web/animation roles were corrected by native consumers. All 47 sparse destinations were independently executed with distinct payloads in the original Wasm; initial branch-shape/order matching is navigation only and is superseded.",
+  "confidenceLegend": {
+    "native-consumer-proved": "Current native consumer distinguishes the semantic role; original-runtime decoder witness is also retained.",
+    "original-runtime-decoder-proved": "Original Wasm consumes a distinct hardcoded payload and writes the independently checked current component destination; does not by itself prove every native UI effect."
+  }
+}

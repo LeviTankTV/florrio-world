@@ -1,0 +1,13 @@
+node_modules/
+build/
+reports/local/
+data/local/
+__pycache__/
+.DS_Store
+.vscode/
+.codegraph/
+reference/*/evidence/
+
+# Local debug dumps and generated disassembly are too large for the remote.
+debug/
+reference/*/analysis/*.wat

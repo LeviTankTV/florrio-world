@@ -1,0 +1,38 @@
+{
+  "schema": "target-dummy-stats/v2",
+  "updated": "2026-12-11",
+  "builds": {
+    "reference_52618cae": {
+      "wasmSha256": "049ab99c570f9209b7b4ebfdd3f772c05751bebf1ab0fb78618e40c376262f42",
+      "creator": {"fn": 2288, "wat": [1028376, 1028864]},
+      "dispatcher": {"fn": 2372, "creationBit": 18, "callWat": [1069144, 1069150]},
+      "pump": {"fn": 1568, "flagByte": "raw ^ 0xCB, bits 0+4 required, bit 6 clear", "xorWat": [544563, 544568]},
+      "combatHandler": {"fn": 2418, "gate": "view[59] & 4", "clock": "f64 @ owner[1388]+560 (field 94)"},
+      "reset": {"fn": 2242, "timeoutMs": 10000},
+      "cleanup": {"fn": 2420},
+      "renderer": {"fn": 2421, "drawCalls": [1078, 1077, 1076, 1075, 1074], "rowsAt": [60, 108, 156, 204, 252]},
+      "table": {"control": 856, "slots": 860, "cap": 864, "len": 868, "slotBytes": 8, "slot": "{u32 key, u32 recordPtr}"},
+      "record": {"size": 184, "firstHit": 16, "lastHit": 24, "total": 32, "strLast": 60, "strTotal": 108, "strDps": 156, "arena": [824, 828, 832, 836], "chunk": 23552, "pool": [840, 844, 848], "viewList": [880, 884, 888]},
+      "globals": {"configCopied": 6245084, "statsEnabled": 6245044, "labelCache": [6363940, 6363948, 6363956], "i18nCall": 399},
+      "dpsFormula": "total / ((now-first)/1000) if (now-first) > 1000 else total",
+      "dpsFormulaWat": [1103066, 1103083]
+    },
+    "site_a53b0c77": {
+      "wasmSha256": "a53b0c774f961e342757cf64452de09996c405990b8ce499f2429c8d39515c6d",
+      "featurePresent": true,
+      "creator": {"fn": 1954, "flagSet": "record[60] |= 8", "wat": 724906},
+      "dispatcher": {"fn": 1968, "creationBit": 27, "callWat": [738847, 738853]},
+      "pump": {"fn": 1434},
+      "combatHandler": {"fn": 1969, "gate": "record[60] & 8", "event": "{+136 id, +140 B, +144 f32 damage}", "clock": "f64 @ local6+7400"},
+      "globals": {"configCopied": 5607900, "statsEnabled": 5607860, "labelCache": [5655052, 5655060, 5655064], "i18nCall": 396},
+      "note": "protocol word bits rearranged between builds (1065: bit 26 old / bit 10 new); server and client must be same era"
+    }
+  },
+  "i18n": {
+    "ru": {"name": "Манекен-Мишень", "last": "Последний: {0}", "total": "Сумма: {0}", "dps": "Урон/с: {0}", "chat": ["Ай", "То есть", "...4 lines after heavy damage"]},
+    "en": {"name": "Target Dummy", "desc": "How do you have this in your gallery?", "last": "Last: {0}", "total": "Total: {0}", "dps": "DPS: {0}"}
+  },
+  "spawnPoints": {"map": "jungle", "layer": 12, "mobs": "dummy:1", "points": [[14423, 10783.3], [15462.8, 12201.2], [15781.2, 14310.7], [15472.8, 16280.8], [18796.1, 18032.1], [22109.6, 17972.4], [24567.2, 17265.9], [24418, 14728.6]]},
+  "verdict": "Stats record creation is server-driven (component word bit; 27 old / 18 new). NOT on visibility, NOT on first damage. Non-marked entities never show the panel; their combat_number damage is ignored for stats. Client builds both contain the feature.",
+  "diagnosis_no_panel": "If a Target Dummy shows damage numbers but no Last/Total/DPS: the server did not mark the entity (spawned outside original map-spawn path, or world.wasm lacks marking logic). Test: hit dummies from jungle layer-12 map spawns; if still no panel -> analyze world.wasm marking or inject flag in host.cjs (backup per AGENTS.md)."
+}

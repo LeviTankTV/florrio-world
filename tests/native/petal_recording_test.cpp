@@ -1,0 +1,1259 @@
+#include "core/json.hpp"
+#include "world/world_catalog.hpp"
+#include "world/world_instance.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <iostream>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace core = florr::core;
+namespace sim = florr::sim;
+namespace w = florr::world;
+
+namespace {
+int failures = 0;
+void check(bool condition, const std::string& message) {
+  if (!condition) {
+    ++failures;
+    std::cerr << "FAIL: " << message << '\n';
+  }
+}
+bool near(double a, double b, double tolerance = 1e-6) {
+  return std::abs(a - b) < tolerance;
+}
+std::shared_ptr<const w::WorldCatalog> catalog() {
+  static const auto result = std::make_shared<const w::WorldCatalog>(
+      w::WorldCatalog::load(std::string(WORLD_SOURCE_ROOT) + "/data/catalog/catalog.json"));
+  return result;
+}
+std::unique_ptr<w::WorldInstance> make_world(w::Loadout loadout = {}) {
+  auto map = w::GardenMap::load_from_text(R"({
+    "schema":"world.compiled-map/1","mapId":"fixture","source":{"sha256":"test"},
+    "grid":{"width":100,"height":100,"tileWidth":64},
+    "bounds":{"minX":0,"minY":0,"maxX":6400,"maxY":6400},
+    "playableRegion":{"minX":0,"minY":0,"maxX":6400,"maxY":6400},
+    "spawn":[3000,3000],"collision":[],"spawnAreas":[],"checkpoints":[],"warps":[],
+    "respawnAreas":[{"x":2900,"y":2900,"width":200,"height":200,"center":[3000,3000]}]
+  })");
+  auto result = std::make_unique<w::WorldInstance>(core::WorldInstanceId(91), std::move(map),
+                                                  7, catalog());
+  result->enqueue_loadout(core::AccountId(1), loadout);
+  result->enqueue_level(core::AccountId(1), 55);
+  result->enqueue_join(core::AccountId(1), core::ConnectionId(1));
+  result->enqueue_fixture("empty");
+  result->step(.05);
+  return result;
+}
+const sim::PlayerRecord& player(const w::WorldInstance& world) {
+  return *world.players().find_account(core::AccountId(1));
+}
+void steps(w::WorldInstance& world, unsigned count, double dt = .05) {
+  while (count--) world.step(dt);
+}
+void action(w::WorldInstance& world, std::uint32_t sequence, std::uint8_t flags) {
+  world.enqueue_input(core::ConnectionId(1), player(world).life,
+                       {sequence, static_cast<std::uint8_t>(sim::input_baseline_bit | flags),
+                        0.0, 0, 255, 1});
+}
+core::EntityId spawn(w::WorldInstance& world, w::Petal kind,
+                     w::Rarity rarity = w::Rarity::common) {
+  return world.spawn_petal_from_catalog(player(world).life, kind, rarity,
+      world.bodies().find(player(world).body)->position, 65, 0);
+}
+std::unique_ptr<w::WorldInstance> make_attraction_world() {
+  auto world = make_world();
+  auto rules = world->combat_rules();
+  rules.orbit_speed = .001;
+  rules.neutral_radius = 200;
+  world->set_combat_rules(rules);
+  return world;
+}
+double attribute(w::Petal kind, w::Rarity rarity, const char* key) {
+  return catalog()->petal(kind).rarities[rarity]->attributes.at(key);
+}
+
+void leaf_rate_and_owner() {
+  for (const auto rarity : {w::Rarity::common, w::Rarity::ultra}) {
+    auto world = make_world();
+    world->enqueue_loadout(core::AccountId(2), {});
+    world->enqueue_join(core::AccountId(2), core::ConnectionId(2));
+    world->step(.05);
+    const auto body = player(*world).body;
+    const auto ally = world->players().find_account(core::AccountId(2))->body;
+    world->bodies().find(ally)->position = world->bodies().find(body)->position + core::Vec2{150, 0};
+    world->profile(body)->health = 10;
+    world->profile(ally)->health = 10;
+    spawn(*world, w::Petal::leaf, rarity);
+    steps(*world, 10);
+    check(near(world->profile(body)->health, 10 + .5 *
+               attribute(w::Petal::leaf, rarity, "heal_per_second")),
+          "Leaf heals its owner at the exported rarity-specific rate over real elapsed time");
+    check(near(world->profile(ally)->health, 10), "Leaf does not heal another nearby flower");
+  }
+}
+
+void basil_passive_healing_recipients() {
+  for (const auto kind : {w::Petal::leaf, w::Petal::starfish, w::Petal::monstera}) {
+    std::vector<double> owner_heals, ally_heals;
+    for (const bool basil : {false, true}) {
+      w::Loadout loadout{};
+      loadout[0] = {kind, w::Rarity::unusual};
+      if (basil) {
+        loadout[1] = {w::Petal::basil, w::Rarity::mythic};
+        loadout[2] = {w::Petal::basil, w::Rarity::mythic};
+      }
+      auto world = make_world(loadout);
+      world->enqueue_talents(core::AccountId(1), {22});  // Medic I: +15%.
+      world->enqueue_loadout(core::AccountId(2), {});
+      world->enqueue_join(core::AccountId(2), core::ConnectionId(2));
+      world->step(.05);
+      const auto flower = player(*world).body;
+      const auto ally = world->players().find_account(core::AccountId(2))->body;
+      world->bodies().find(ally)->position =
+          world->bodies().find(flower)->position + core::Vec2{150, 0};
+      world->profile(flower)->health = 10;
+      world->profile(ally)->health = 10;
+      steps(*world, 20);
+      owner_heals.push_back(world->profile(flower)->health - 10);
+      ally_heals.push_back(world->profile(ally)->health - 10);
+    }
+    check(owner_heals[0] > 0 && near(owner_heals[1], owner_heals[0] * 2.05 / 1.15),
+          "passive self-healing adds two Mythic Basil bonuses to Medic I");
+    check(near(ally_heals[1], ally_heals[0]) &&
+              (kind == w::Petal::monstera ? ally_heals[0] > 0 : near(ally_heals[0], 0)),
+          kind == w::Petal::monstera
+              ? "Monstera heals allies with Medic but without the owner's Basil bonuses"
+              : "Leaf and Starfish never pass passive healing or Basil bonuses to allies");
+  }
+}
+
+void disc_collision_damage_resistance() {
+  for (const auto rarity : {w::Rarity::common, w::Rarity::ultra}) {
+    for (const auto kind : {w::EntityKind::mob, w::EntityKind::petal,
+                            w::EntityKind::projectile}) {
+      w::Loadout loadout{};
+      loadout[0] = {w::Petal::disc, rarity};
+      loadout[1] = {w::Petal::disc, w::Rarity::common};
+      auto world = make_world(loadout);
+      const auto flower = player(*world).body;
+      const auto position = world->bodies().find(flower)->position;
+      world->profile(flower)->status.invulnerable_until = 0;
+      const auto attacker = kind == w::EntityKind::mob
+          ? world->spawn_mob(w::Mob::rock, position + core::Vec2{30, 0}, 20, 100000)
+          : world->spawn_entity(kind, "Hostile attack", position, 10, 100);
+      auto* source = world->profile(attacker);
+      source->damage = 100;
+      source->hostile = true;
+      if (kind != w::EntityKind::mob) {
+        source->petal = kind == w::EntityKind::petal ? w::Petal::pollen : w::Petal::missile;
+        source->lifetime = world->elapsed() + 10;
+      }
+      const double before = world->profile(flower)->health;
+      world->step(.05);
+      const double expected = kind == w::EntityKind::mob
+          ? 100 * (1 - attribute(w::Petal::disc, rarity, "collision_damage_resistance"))
+          : 100;
+      check(near(before - world->profile(flower)->health, expected),
+            kind == w::EntityKind::mob
+                ? "Disc reduces mob body collisions once at the highest equipped rarity"
+                : "Disc does not reduce enemy petal or projectile damage");
+    }
+  }
+}
+
+void yucca_stance_and_cooldown() {
+  auto world = make_world();
+  const auto body = player(*world).body;
+  const auto yucca = spawn(*world, w::Petal::yucca);
+  world->profile(body)->health = 10;
+  world->profile(yucca)->health = 0;
+  action(*world, 1, sim::input_defend_bit);
+  steps(*world, 10);
+  check(!world->bodies().find(yucca), "destroyed Yucca is actually recharging");
+  check(near(world->profile(body)->health, 10 + .5 *
+             attribute(w::Petal::yucca, w::Rarity::common, "heal_per_second")),
+        "Yucca keeps healing while defending during its cooldown");
+  const double healed = world->profile(body)->health;
+  action(*world, 2, 0);
+  steps(*world, 10);
+  check(near(world->profile(body)->health, healed), "Yucca stops healing outside defense");
+}
+
+void starfish_threshold_and_recharge() {
+  auto world = make_world();
+  const auto flower = player(*world).body;
+  const auto starfish = spawn(*world, w::Petal::starfish, w::Rarity::unusual);
+  auto* owner = world->profile(flower);
+  owner->health = owner->max_health * 0.75;
+  const double threshold = owner->health;
+  steps(*world, 5);
+  check(near(owner->health, threshold), "Starfish does not heal at or above 75% HP");
+  owner->health = 10;
+  steps(*world, 10);
+  const double rate = attribute(w::Petal::starfish, w::Rarity::unusual, "heal_per_second");
+  check(near(owner->health, 10 + .5 * rate),
+        "a living Starfish heals once at the exported per-second rate below 75%");
+  owner->health = 10;
+  world->profile(starfish)->health = 0;
+  steps(*world, 10);
+  check(!world->bodies().find(starfish), "the destroyed Starfish is recharging");
+  check(near(owner->health, 10 + .5 * rate),
+        "Starfish continues healing below 75% throughout recharge");
+  owner->health = owner->max_health * .8;
+  const double above = owner->health;
+  steps(*world, 2);
+  check(near(owner->health, above), "recharging Starfish also respects the 75% threshold");
+}
+
+void fang_waits_for_a_hit() {
+  auto world = make_world();
+  const auto fang = spawn(*world, w::Petal::fang, w::Rarity::ultra);
+  world->profile(player(*world).body)->health = 10;
+  steps(*world, 70);
+  check(world->bodies().find(fang) && near(world->profile(player(*world).body)->health, 10),
+        "Fang keeps orbiting an injured flower without granting free Rose-style healing");
+}
+
+void unstackable_selection_and_recharge() {
+  w::Loadout loadout{};
+  loadout[0] = {w::Petal::magnet, w::Rarity::common};
+  loadout[1] = {w::Petal::magnet, w::Rarity::rare};
+  loadout[2] = {w::Petal::magnet, w::Rarity::rare};
+  loadout[3] = {w::Petal::air, w::Rarity::common};
+  loadout[4] = {w::Petal::air, w::Rarity::rare};
+  auto world = make_world(loadout);
+  const auto life = player(*world).life;
+  const auto states = world->petal_states();
+  auto status = world->petal_slot_status(life);
+  check(near(status[0].recharge_progress, 0) && near(status[1].recharge_progress, 1) &&
+            near(status[2].recharge_progress, 0) && near(status[3].recharge_progress, 0) &&
+            near(status[4].recharge_progress, 1) &&
+            std::none_of(status.begin(), status.end(), [](const auto& slot) { return slot.disabled; }),
+        "only the first highest-rarity copy is ready; redundant copies are dark without crosses");
+  check(!world->view(states[0].entity) && world->view(states[1].entity) &&
+            !world->view(states[2].entity),
+        "disabled copies have no native world sprite or contact body");
+  check(near(world->player_stats(life).size_delta,
+             attribute(w::Petal::air, w::Rarity::rare, "flower_radius")) &&
+            near(world->player_stats(life).pickup_bonus,
+                 attribute(w::Petal::magnet, w::Rarity::rare, "pick_up_range")),
+        "Unstackable passive and live-body bonuses apply once at the winning rarity");
+
+  world->profile(states[1].entity)->health = 0;
+  world->step(.05);
+  status = world->petal_slot_status(life);
+  check(near(status[0].recharge_progress, 0) && near(status[2].recharge_progress, 0) &&
+            status[1].recharge_progress < 1 &&
+            near(world->player_stats(life).pickup_bonus, 0),
+        "a recharging winner does not enable another equipped Unstackable copy");
+  steps(*world, 40);
+  loadout[1] = {};
+  world->enqueue_loadout(core::AccountId(1), loadout);
+  world->step(.05);
+  status = world->petal_slot_status(life);
+  check(!status[2].disabled && near(status[2].recharge_progress, 0) &&
+            !world->petal_states()[1].entity.valid(),
+        "the next equal-rarity copy starts a full recharge when the winner is unequipped");
+  steps(*world, 20);
+  check(world->petal_slot_status(life)[2].recharge_progress < 1 &&
+            near(world->player_stats(life).pickup_bonus, 0),
+        "time spent disabled does not precharge the newly enabled copy");
+  steps(*world, 12);
+  check(near(world->petal_slot_status(life)[2].recharge_progress, 1) &&
+            near(world->player_stats(life).pickup_bonus,
+                 attribute(w::Petal::magnet, w::Rarity::rare, "pick_up_range")),
+        "the newly enabled copy supplies its effect after completing its own recharge");
+}
+
+void disabling_resets_petals_without_break_effects() {
+  w::Loadout loadout{};
+  loadout[0] = {w::Petal::basic, w::Rarity::common};
+  loadout[1] = {w::Petal::air, w::Rarity::common};
+  loadout[2] = {w::Petal::root, w::Rarity::common};
+  loadout[3] = {w::Petal::beetle_egg, w::Rarity::common};
+  loadout[4] = {w::Petal::magnet, w::Rarity::rare};
+  auto world = make_world(loadout);
+  const auto life = player(*world).life;
+  const auto flower = player(*world).body;
+  steps(*world, 19);
+  world->profile(flower)->status.burrow_until = world->elapsed() + 10;
+  steps(*world, 60);
+  const auto status = world->petal_slot_status(life);
+  check(std::all_of(status.begin(), status.begin() + 5,
+                    [](const auto& slot) { return !slot.disabled && near(slot.recharge_progress, 0); }),
+        "burrowing darkens every equipped petal without the special-attack cross");
+  check(near(world->player_stats(life).size_delta, 0) &&
+            near(world->player_stats(life).pickup_bonus, 0) &&
+            near(world->player_stats(life).armor, 0),
+        "disabled wearables and orbiting petals supply no flower bonuses");
+  check(std::none_of(world->events().begin(), world->events().end(),
+                     [](const auto& event) { return event.type == "petal-summon"; }),
+        "disabling an Egg does not count as breaking or hatching it");
+  world->profile(flower)->status.burrow_until = 0;
+  world->step(.05);
+  const auto restarting = world->petal_slot_status(life);
+  check(!restarting[0].disabled && near(restarting[0].recharge_progress, 0) &&
+            near(restarting[2].recharge_progress, 0),
+        "emerging starts full petal recharge rather than restoring pre-burrow bodies");
+  steps(*world, 20);
+  check(world->petal_slot_status(life)[0].recharge_progress < 1 &&
+            near(world->player_stats(life).armor, 0),
+        "disabled time cannot finish a petal reload or accumulate Root armor");
+}
+
+void nonextending_attack_petals() {
+  auto world = make_world();
+  world->enqueue_talents(core::AccountId(1), {65});
+  world->step(.05);
+  const auto poo = spawn(*world, w::Petal::poo);
+  const auto plank = spawn(*world, w::Petal::plank);
+  const auto missile = spawn(*world, w::Petal::missile);
+  const auto root = spawn(*world, w::Petal::root);
+  const auto bubble = spawn(*world, w::Petal::bubble);
+  const auto sawblade = spawn(*world, w::Petal::sawblade);
+  const auto clover = spawn(*world, w::Petal::clover);
+  action(*world, 1, sim::input_attack_bit);
+  world->step(.05);
+  check(near(world->profile(poo)->orbit_radius, world->combat_rules().neutral_radius) &&
+            near(world->profile(plank)->orbit_radius, world->combat_rules().neutral_radius) &&
+            near(world->profile(missile)->orbit_radius, world->combat_rules().neutral_radius) &&
+            near(world->profile(root)->orbit_radius, world->combat_rules().neutral_radius) &&
+            near(world->profile(bubble)->orbit_radius, world->combat_rules().neutral_radius),
+        "Poo, Plank, Root, Bubble and unlaunched Missile remain at neutral radius while attacking");
+  check(world->talent_stats(core::AccountId(1)).reach > 0 &&
+            near(world->profile(sawblade)->orbit_radius, world->combat_rules().attack_radius) &&
+            near(world->profile(clover)->orbit_radius,
+                 world->combat_rules().attack_radius +
+                     world->talent_stats(core::AccountId(1)).reach),
+        "Sawblade ignores Reach while ordinary Clover still extends with it");
+  action(*world, 2, sim::input_defend_bit);
+  world->step(.05);
+  check(near(world->profile(poo)->orbit_radius, world->combat_rules().defend_radius) &&
+            near(world->profile(plank)->orbit_radius, world->combat_rules().defend_radius) &&
+            near(world->profile(missile)->orbit_radius, world->combat_rules().defend_radius) &&
+            near(world->profile(root)->orbit_radius, world->combat_rules().defend_radius) &&
+            near(world->profile(bubble)->orbit_radius, world->combat_rules().defend_radius),
+        "petals that cannot extend still retract in the defensive stance");
+}
+
+void special_orbits() {
+  auto world = make_world();
+  const auto magnet = spawn(*world, w::Petal::magnet);
+  const auto basic = spawn(*world, w::Petal::basic);
+  const auto rock = spawn(*world, w::Petal::rock);
+  const auto wing = spawn(*world, w::Petal::wing);
+  action(*world, 1, sim::input_attack_bit);
+  std::vector<double> radii;
+  for (unsigned i = 0; i < 100; ++i) {
+    world->step(.05);
+    const auto center = world->bodies().find(player(*world).body)->position;
+    if (i >= 20) radii.push_back((world->bodies().find(wing)->position - center).length());
+  }
+  check(near(world->profile(magnet)->orbit_radius, world->combat_rules().neutral_radius) &&
+            near(world->profile(basic)->orbit_radius, world->combat_rules().attack_radius),
+        "Magnet remains at neutral distance while normal petals extend for attack");
+  check(world->profile(rock)->orbit_radius > world->combat_rules().neutral_radius &&
+            world->profile(rock)->orbit_radius < world->profile(basic)->orbit_radius,
+        "Rock's attack extends less far than an ordinary petal");
+  const auto bounds = std::minmax_element(radii.begin(), radii.end());
+  check(*bounds.second > 400 && *bounds.first < 220,
+        "Wing repeatedly travels far out and returns to the normal attack region");
+  action(*world, 2, sim::input_defend_bit);
+  world->step(.05);
+  check(near(world->profile(wing)->orbit_radius, world->combat_rules().defend_radius),
+        "Wing's reach oscillation only runs in attack stance");
+
+  w::Loadout loadout{};
+  loadout[0] = {w::Petal::orange, w::Rarity::unusual};
+  auto oranges = make_world(loadout);
+  action(*oranges, 1, sim::input_attack_bit);
+  steps(*oranges, 60);
+  std::vector<core::Vec2> parts;
+  for (const auto& view : oranges->visible_entities()) {
+    if (view.kind == w::EntityKind::petal && view.petal == w::Petal::orange)
+      parts.push_back(view.position);
+  }
+  check(parts.size() == 3, "an Orange has three separately projected native parts");
+  if (parts.size() == 3) {
+    const auto center = (parts[0] + parts[1] + parts[2]) * (1.0 / 3.0);
+    check((parts[0] - center).length() > 35 && (parts[0] - center).length() < 70,
+          "Orange parts form the broad recorded triangle rather than a tiny contact cluster");
+  }
+  action(*oranges, 2, sim::input_defend_bit);
+  oranges->step(.05);
+  for (const auto& slot : oranges->petal_states()) {
+    check(oranges->profile(slot.entity) && !oranges->profile(slot.entity)->orbit,
+          "defending Oranges retain their sprites without body interactions");
+  }
+
+  auto faster_world = make_world();
+  const auto faster = spawn(*faster_world, w::Petal::faster);
+  const auto control = spawn(*faster_world, w::Petal::basic);
+  double largest_offset = 0;
+  // This synthetic jitter check uses the recording's typical 30 ms cadence.
+  // Large native intervals are covered separately by recorded spring endpoints.
+  for (unsigned i = 0; i < 134; ++i) {
+    faster_world->step(.03);
+    const double offset = (faster_world->bodies().find(faster)->position -
+                           faster_world->bodies().find(control)->position).length();
+    largest_offset = std::max(largest_offset, offset);
+    check(offset < 10, "Faster's irregular motion stays bounded around the shared orbit; offset=" +
+          std::to_string(offset));
+  }
+  check(largest_offset > 0.5, "Faster makes small irregular movements rather than a perfect orbit");
+}
+
+void orb_activation_and_projectile_radius() {
+  auto world = make_world();
+  const auto orb = spawn(*world, w::Petal::orb);
+  const auto received_mana = [&] {
+    return std::any_of(world->events().begin(), world->events().end(),
+        [](const auto& event) { return event.type == "mana-grant" && event.cause == "orb"; });
+  };
+  steps(*world, 20);
+  check(!received_mana() && world->bodies().find(orb),
+        "Orb cannot grant mana before its exported activation delay");
+  steps(*world, 35);
+  check(received_mana(),
+        "an activated Orb reaches the flower and supplies its exported mana");
+
+  auto shooter = make_world();
+  spawn(*shooter, w::Petal::missile);
+  action(*shooter, 1, sim::input_attack_bit);
+  steps(*shooter, 11);
+  bool projectile = false;
+  for (const auto& entity : shooter->visible_entities()) {
+    if (entity.kind == w::EntityKind::projectile && entity.petal == w::Petal::missile) {
+      projectile = true;
+      check(near(shooter->profile(entity.id)->radius,
+                 catalog()->petal(w::Petal::missile).simulation_radius),
+            "launched petals retain the native petal radius");
+    }
+  }
+  check(projectile, "Missile produces a real projectile for the radius check");
+}
+
+void healing_activation_and_attack_radius() {
+  for (const auto kind : {w::Petal::rose, w::Petal::dahlia}) {
+    auto world = make_world();
+    const auto petal = spawn(*world, kind);
+    const auto body = player(*world).body;
+    world->profile(body)->health = 10;
+    action(*world, 1, sim::input_attack_bit);
+    steps(*world, 29);
+    check(world->profile(petal) && near(world->profile(body)->health, 10),
+          "Rose and Dahlia wait their full exported activation delay before healing");
+    if (world->profile(petal))
+      check(near(world->profile(petal)->orbit_radius, world->combat_rules().neutral_radius),
+            "Rose and Dahlia retain neutral orbit radius while the flower attacks");
+    steps(*world, 20);
+    check(!world->bodies().find(petal) && world->profile(body)->health > 10,
+          "activated Rose and Dahlia reach an injured flower, heal, and enter reload");
+  }
+
+  auto world = make_world();
+  world->enqueue_loadout(core::AccountId(2), {});
+  world->enqueue_join(core::AccountId(2), core::ConnectionId(2));
+  world->step(.05);
+  const auto ally = world->players().find_account(core::AccountId(2))->body;
+  world->bodies().find(ally)->position =
+      world->bodies().find(player(*world).body)->position + core::Vec2{150, 0};
+  world->profile(ally)->health = 10;
+  spawn(*world, w::Petal::basil);
+  spawn(*world, w::Petal::rose);
+  steps(*world, 60);
+  check(near(world->profile(ally)->health, 17.5),
+        "Basil does not amplify Rose healing received by another flower");
+}
+
+void root_accumulation_and_cog_steps() {
+  auto world = make_world();
+  spawn(*world, w::Petal::root);
+  steps(*world, 39);
+  check(near(world->player_stats(player(*world).life).armor, 0),
+        "Root starts without an unearned armor layer");
+  world->step(.05);
+  check(near(world->player_stats(player(*world).life).armor, 2.5),
+        "Root gains its first exported armor layer after two seconds");
+  steps(*world, 21, 1.0);
+  check(near(world->player_stats(player(*world).life).armor, 25),
+        "Root accumulation caps at ten layers in neutral stance");
+
+  w::Loadout root_loadout{};
+  root_loadout[0] = {w::Petal::root, w::Rarity::common};
+  auto reload_world = make_world(root_loadout);
+  steps(*reload_world, 19);
+  reload_world->enqueue_talents(core::AccountId(1), {32});
+  steps(*reload_world, 19);
+  check(near(reload_world->player_stats(player(*reload_world).life).armor, 0),
+        "changing Reload talent does not advance Root's first two-second layer");
+  reload_world->step(.05);
+  check(near(reload_world->player_stats(player(*reload_world).life).armor, 2.5),
+        "Root's armor clock remains two seconds across a Reload talent change");
+
+  auto cog_world = make_world();
+  const auto basic = spawn(*cog_world, w::Petal::basic);
+  spawn(*cog_world, w::Petal::cog);
+  cog_world->step(.05);
+  check(near(cog_world->profile(basic)->orbit_phase, 0), "Cog pauses the complete petal orbit");
+  steps(*cog_world, 7);
+  check(near(cog_world->profile(basic)->orbit_phase, 1),
+        "Cog advances the complete orbit in one-radian steps");
+}
+
+void powder_cap_and_compass_tracking() {
+  auto world = make_world();
+  const auto powder = spawn(*world, w::Petal::powder, w::Rarity::rare);
+  const auto mob = world->spawn_mob_from_catalog(w::Mob::beetle, w::Rarity::rare, {3400, 3000});
+  world->profile(mob)->damage = 0;
+  world->step(.05);
+  check(!world->bodies().find(powder) &&
+            near(world->player_stats(player(*world).life).speed_multiplier, 1),
+        "Powder breaks near a mob above its exported cap and immediately loses its boost");
+
+  auto compass_world = make_world();
+  const auto compass = spawn(*compass_world, w::Petal::compass, w::Rarity::super);
+  const auto rock = compass_world->spawn_mob_from_catalog(w::Mob::rock, w::Rarity::super,
+                                                           {3400, 3500});
+  compass_world->profile(rock)->damage = 0;
+  steps(*compass_world, 42);
+  const auto desired = core::normalized_or(core::Vec2{400, 500}, {1, 0}, 1e-9);
+  check(compass_world->bodies().find(compass)->facing.dot(desired) > .99,
+        "Super Compass projects a native heading toward the nearest Super mob");
+}
+
+void shell_shield_and_shovel_burrow() {
+  auto world = make_world();
+  const auto shell = spawn(*world, w::Petal::shell);
+  steps(*world, 20);
+  check(near(world->profile(player(*world).body)->status.shield, 0),
+        "Shell does not grant a shield before its activation delay");
+  steps(*world, 20);
+  check(!world->bodies().find(shell) &&
+            world->profile(player(*world).body)->status.shield > 0,
+        "Shell supplies a finite shield and enters its real reload");
+  const double before = world->profile(player(*world).body)->status.shield;
+  steps(*world, 10);
+  check(world->profile(player(*world).body)->status.shield < before,
+        "a consumed Shell's shield decays instead of refilling every tick");
+
+  auto burrow = make_world();
+  spawn(*burrow, w::Petal::shovel);
+  const auto basic = spawn(*burrow, w::Petal::basic);
+  action(*burrow, 1, sim::input_defend_bit);
+  steps(*burrow, 40);
+  check(burrow->profile(player(*burrow).body)->status.burrow_until > burrow->elapsed(),
+        "a ready Shovel enters the distinct underground simulation state");
+  check(burrow->view(player(*burrow).body)->effect_flags == 8,
+        "Shovel projects the original underground dot through its independent effect flags");
+  check(!burrow->bodies().find(basic) && !burrow->view(basic),
+        "other petals have no contact body while the flower is underground");
+  steps(*burrow, 41);
+  const auto recharging = burrow->petal_states().back();
+  check(!recharging.entity.valid() && recharging.reload_remaining > 0,
+        "petals recharge after Shovel's two-second burrow ends");
+  check(burrow->view(player(*burrow).body)->effect_flags == 0,
+        "Shovel clears its native underground visual at emergence");
+  steps(*burrow, 60);
+  const auto reloaded = burrow->petal_states().back().entity;
+  check(burrow->profile(reloaded) && burrow->profile(reloaded)->orbit,
+        "petal interactions resume after the post-burrow recharge completes");
+}
+
+void uranium_rate_and_activation() {
+  auto world = make_world();
+  auto rules = world->combat_rules();
+  rules.orbit_speed = 1e-9;
+  rules.neutral_radius = 1e-9;
+  world->set_combat_rules(rules);
+  const auto uranium = spawn(*world, w::Petal::uranium);
+  const auto flower = player(*world).body;
+  world->profile(flower)->status.invulnerable_until = 0;
+  const auto rock = world->spawn_mob(w::Mob::rock, {3100, 3000}, 10, 100000);
+  world->profile(rock)->damage = 0;
+  steps(*world, 29);
+  check(near(world->profile(rock)->health, 100000),
+        "Uranium waits for its exported activation delay");
+  const double flower_before = world->profile(flower)->health;
+  world->step(.05);
+  const double separation = (world->bodies().find(uranium)->position -
+                             world->bodies().find(rock)->position).length();
+  const double expected = attribute(w::Petal::uranium, w::Rarity::common,
+                                    "poison_per_second") * .05 * (1 - separation / 220.0);
+  check(near(100000 - world->profile(rock)->health, expected),
+        "Uranium integrates the exported per-second rate at the petal's position");
+  const double owner_separation = (world->bodies().find(uranium)->position -
+                                   world->bodies().find(flower)->position).length();
+  check(near(flower_before - world->profile(flower)->health,
+             attribute(w::Petal::uranium, w::Rarity::common, "poison_per_second") *
+                 .05 * (1 - owner_separation / 220.0)),
+        "Uranium's owner receives its full rate rather than the other-flower reduction");
+}
+
+void uranium_ground_lifecycle() {
+  for (const auto flag : {sim::input_attack_bit, sim::input_defend_bit}) {
+    w::Loadout loadout{};
+    loadout[0] = {w::Petal::uranium, w::Rarity::common};
+    auto world = make_world(loadout);
+    const auto uranium = world->petal_states().front().entity;
+    action(*world, 1, flag);
+    steps(*world, 28);
+    check(world->profile(uranium) && world->profile(uranium)->orbit,
+          "holding an action cannot deploy Uranium before its 1.5-second readiness");
+    world->step(.05);
+    check(world->profile(uranium) && !world->profile(uranium)->orbit &&
+              world->profile(uranium)->lifetime > world->elapsed(),
+          "either attack or defend deploys the same native Uranium entity");
+    if (!world->profile(uranium)) continue;
+    const auto ground = world->bodies().find(uranium)->position;
+    const double expiry = world->profile(uranium)->lifetime;
+    action(*world, 2, 0);
+    world->bodies().find(player(*world).body)->position = ground + core::Vec2{600, 0};
+    steps(*world, 51);
+    check(world->profile(uranium) && world->petal_states().front().entity.valid() &&
+              world->petal_states().front().entity != uranium,
+          "dropped Uranium frees its slot to reload while the original stays alive");
+    world->enqueue_loadout(core::AccountId(1), {});
+    world->step(.05);
+    check(world->profile(uranium) &&
+              (world->bodies().find(uranium)->position - ground).length() < 1e-6,
+          "ground Uranium survives unequip and remains at its drop position");
+    const auto rock = world->spawn_mob(w::Mob::rock, ground + core::Vec2{0, 80}, 10, 100000);
+    world->profile(rock)->damage = 0;
+    world->step(.05);
+    check(near(100000 - world->profile(rock)->health,
+               attribute(w::Petal::uranium, w::Rarity::common, "poison_per_second") *
+                   .05 * (1 - 80.0 / 220.0)),
+          "an unequipped ground Uranium continues its exported radiation rate");
+    if (flag == sim::input_attack_bit) {
+      const auto ant = world->spawn_mob(w::Mob::ant_worker, ground, 10, 100000);
+      world->profile(ant)->damage = 100000;
+      world->step(.05);
+      check(!world->bodies().find(uranium),
+            "a hostile mob can destroy the dropped Uranium body through contact");
+    } else {
+      while (world->elapsed() < expiry + .05) world->step(.5);
+      check(!world->bodies().find(uranium),
+            "a ground Uranium expires at the explicitly local lifetime");
+    }
+  }
+}
+
+void uranium_owner_groups_and_poison_talent() {
+  auto world = make_world();
+  world->enqueue_loadout(core::AccountId(2), {});
+  world->enqueue_join(core::AccountId(2), core::ConnectionId(2));
+  world->enqueue_talents(core::AccountId(1), {75});
+  world->step(.05);
+  const auto flower = player(*world).body;
+  const auto* other_player = world->players().find_account(core::AccountId(2));
+  const auto other_flower = other_player->body;
+  const auto center = world->bodies().find(flower)->position;
+  world->bodies().find(other_flower)->position = center + core::Vec2{150, 0};
+  world->profile(flower)->status.invulnerable_until = 0;
+  world->profile(other_flower)->status.invulnerable_until = 0;
+  auto rules = world->combat_rules();
+  rules.orbit_speed = 1e-9;
+  rules.neutral_radius = 1e-9;
+  world->set_combat_rules(rules);
+  const auto first = spawn(*world, w::Petal::uranium);
+  const auto redundant = spawn(*world, w::Petal::uranium, w::Rarity::unusual);
+  const auto independent = world->spawn_petal_from_catalog(
+      other_player->life, w::Petal::uranium, w::Rarity::common,
+      world->bodies().find(other_flower)->position, 65, 0);
+  const auto rock = world->spawn_mob(w::Mob::rock, center + core::Vec2{0, 100}, 10, 100000);
+  world->profile(rock)->damage = 0;
+  steps(*world, 29);
+  // The farther copy is stronger: selecting maximum DPS instead of the wiki's
+  // nearest-distance source would produce a different result for this target.
+  world->bodies().find(first)->position = center + core::Vec2{0, 120};
+  world->bodies().find(redundant)->position = center + core::Vec2{0, 280};
+  const double owner_before = world->profile(flower)->health;
+  const double other_before = world->profile(other_flower)->health;
+  world->step(.05);
+  const auto source_position = world->bodies().find(first)->position;
+  const auto independent_position = world->bodies().find(independent)->position;
+  const double rate = attribute(w::Petal::uranium, w::Rarity::common, "poison_per_second") * .05;
+  const double poison = world->talent_stats(core::AccountId(1)).poison;
+  const auto falloff = [](core::Vec2 a, core::Vec2 b) {
+    return std::max(0.0, 1 - (a - b).length() / 220.0);
+  };
+  const auto rock_position = world->bodies().find(rock)->position;
+  check(near(100000 - world->profile(rock)->health,
+             rate * (poison * falloff(source_position, rock_position) +
+                     falloff(independent_position, rock_position))),
+        "only the nearest Uranium from one owner applies, while another owner's radiation stacks");
+  check(near(owner_before - world->profile(flower)->health,
+             rate * (poison * falloff(source_position, world->bodies().find(flower)->position) +
+                     .25 * falloff(independent_position,
+                                   world->bodies().find(flower)->position))),
+        "poison talent increases Uranium self damage and other-owner damage is reduced to 25%");
+  check(near(other_before - world->profile(other_flower)->health,
+             rate * (.25 * poison * falloff(source_position,
+                                            world->bodies().find(other_flower)->position) +
+                     falloff(independent_position,
+                             world->bodies().find(other_flower)->position))),
+        "another flower receives the documented reduction for a foreign Uranium only");
+}
+
+void uranium_deploys_before_shovel() {
+  for (const auto shovel_first : {true, false}) {
+    w::Loadout loadout{};
+    loadout[shovel_first ? 0 : 1] = {w::Petal::shovel, w::Rarity::common};
+    loadout[shovel_first ? 1 : 0] = {w::Petal::uranium, w::Rarity::common};
+    loadout[2] = {w::Petal::basic, w::Rarity::common};
+    auto world = make_world(loadout);
+    core::EntityId uranium;
+    core::EntityId basic;
+    for (const auto& entity : world->visible_entities()) {
+      if (entity.petal == w::Petal::uranium) uranium = entity.id;
+      if (entity.petal == w::Petal::basic) basic = entity.id;
+    }
+    steps(*world, 40);
+    action(*world, 1, sim::input_defend_bit);
+    world->step(.05);
+    check(world->profile(player(*world).body)->status.burrow_until > world->elapsed(),
+          "a ready Shovel commits its burrow during the defensive tick");
+    check(world->profile(uranium) && !world->profile(uranium)->orbit &&
+              world->profile(uranium)->lifetime > world->elapsed(),
+          "a ready Uranium deploys before burrow independently of equipped slot order");
+    check(!world->profile(basic) && !world->bodies().find(basic),
+          "other orbit bodies are disabled before contacts of the same burrow tick");
+  }
+}
+
+void natural_petal_attraction() {
+  // Sewers isolates the no-Lentil base independently in both observed stances.
+  for (const double radius : {1.0, 100.0}) {
+    for (const double gap : {60.0, 61.0}) {
+      auto world = make_attraction_world();
+      const auto basic = spawn(*world, w::Petal::basic);
+      const auto position = world->bodies().find(player(*world).body)->position + core::Vec2{200, 0};
+      world->bodies().find(basic)->position = position;
+      const auto rock = world->spawn_mob(w::Mob::rock,
+          position + core::Vec2{0, -radius - gap}, radius, 100000);
+      world->profile(rock)->damage = 0;
+      world->step(.01);
+      check((world->profile(basic)->orbit_velocity.y < -.01) == (gap < 60.5),
+            "the radius-200 base range compares the orbit point to the mob edge");
+    }
+  }
+}
+
+void fang_petal_attraction() {
+  for (const bool lentil : {false, true}) {
+    for (const double gap : {60.0, 65.0}) {
+      auto world = make_attraction_world();
+      const auto fang = spawn(*world, w::Petal::fang);
+      if (lentil) spawn(*world, w::Petal::lentil);
+      const auto position = world->bodies().find(player(*world).body)->position + core::Vec2{200, 0};
+      world->bodies().find(fang)->position = position;
+      const auto rock = world->spawn_mob(w::Mob::rock,
+          position + core::Vec2{0, -100 - gap}, 100, 100000);
+      world->profile(rock)->damage = 0;
+      steps(*world, 20);
+      check((world->profile(rock)->health < 100000) == (gap < 60.5 || lentil),
+            "Fang receives the fitted base and additive Lentil attraction");
+      check(world->bodies().find(fang) != nullptr,
+            "contact does not consume Fang when the target deals no damage");
+    }
+  }
+}
+
+void petal_attraction_uses_orbit_target() {
+  for (const bool mob_near_orbit : {false, true}) {
+    auto world = make_attraction_world();
+    const auto basic = spawn(*world, w::Petal::basic);
+    const auto orbit = world->bodies().find(player(*world).body)->position + core::Vec2{200, 0};
+    const auto displaced = orbit - core::Vec2{1000, 0};
+    world->bodies().find(basic)->position = displaced;
+    const auto rock = world->spawn_mob(w::Mob::rock,
+        (mob_near_orbit ? orbit : displaced) + core::Vec2{0, -126}, 100, 100000);
+    world->profile(rock)->damage = 0;
+    world->step(.01);
+    check((world->profile(basic)->orbit_velocity.y < -.001) == mob_near_orbit,
+          "initial acquisition follows the normal orbit point despite a displaced body");
+  }
+
+  auto world = make_attraction_world();
+  const auto basic = spawn(*world, w::Petal::basic);
+  const auto orbit = world->bodies().find(player(*world).body)->position + core::Vec2{200, 0};
+  world->bodies().find(basic)->position = orbit;
+  const auto first = world->spawn_mob(w::Mob::rock, orbit + core::Vec2{0, -126}, 100, 100000);
+  world->profile(first)->damage = 0;
+  world->step(.01);
+  const auto closer = world->spawn_mob(w::Mob::rock, orbit + core::Vec2{40, 0}, 20, 100000);
+  world->profile(closer)->damage = 0;
+  world->profile(basic)->orbit_velocity = {};
+  world->step(.01);
+  check(world->profile(basic)->orbit_velocity.x > 0,
+        "the local nearest-edge policy reselects among eligible orbit-point targets");
+
+  auto death_world = make_attraction_world();
+  const auto active = spawn(*death_world, w::Petal::basic);
+  const auto target_point = death_world->bodies().find(player(*death_world).body)->position +
+                            core::Vec2{200, 0};
+  death_world->bodies().find(active)->position = target_point;
+  const auto dying = death_world->spawn_mob(
+      w::Mob::rock, target_point + core::Vec2{0, -35}, 20, 100000);
+  const auto living = death_world->spawn_mob(
+      w::Mob::rock, target_point + core::Vec2{40, 0}, 20, 100000);
+  death_world->profile(dying)->damage = 0;
+  death_world->profile(living)->damage = 0;
+  death_world->profile(dying)->health = 0;
+  death_world->step(.01);
+  check(death_world->profile(active)->attraction_target == living,
+        "a zero-health mob awaiting death settlement cannot replace a live attraction target");
+}
+
+void recorded_attraction_motion() {
+  const auto fixture = core::load_json(std::string(WORLD_SOURCE_ROOT) +
+      "/tests/recording/fixtures/petal-attraction-motion.json");
+  const auto vector = [](const core::JsonValue& row) {
+    return core::Vec2{row.at(0).as_number(), row.at(1).as_number()};
+  };
+  for (const auto& test : fixture.at("cases").items()) {
+    auto world = make_world();
+    auto rules = world->combat_rules();
+    rules.orbit_speed = 2.5;
+    rules.defend_radius = 40;
+    world->set_combat_rules(rules);
+    const auto life = player(*world).life;
+    const auto& samples = test.at("samples").items();
+    const auto translation = core::Vec2{3000, 3000} - vector(test.at("dummyCenter"));
+    world->bodies().find(player(*world).body)->position =
+        vector(samples.front().at("ownerPoint")) + translation;
+    const auto kind = test.at("petalType").as_integer() == 113 ? w::Petal::lentil : w::Petal::bone;
+    const auto rarity = kind == w::Petal::lentil ? w::Rarity::mythic : w::Rarity::ultra;
+    const auto petal = world->spawn_petal_from_catalog(life, kind, rarity,
+        vector(samples.front().at("position")) + translation, 40,
+        test.at("initialPhase").as_number());
+    world->bodies().find(petal)->position = vector(samples.front().at("position")) + translation;
+    world->profile(petal)->radius = test.at("petalRadius").as_number();
+    world->profile(petal)->orbit_velocity = vector(test.at("initialVelocity"));
+    for (int count = kind == w::Petal::lentil ? 1 : 0; count < 3; ++count) {
+      const auto support = spawn(*world, w::Petal::lentil, w::Rarity::mythic);
+      world->profile(support)->damage = 0;
+    }
+    const auto dummy = world->spawn_mob(w::Mob::rock, {3000, 3000},
+        test.at("dummyRadius").as_number(), 1e9);
+    world->profile(dummy)->map_object = w::MapObjectKind::target_dummy;
+    world->profile(dummy)->damage = 0;  // Isolate recorded motion from health/reload simulation.
+    world->enqueue_input(core::ConnectionId(1), life, {1, 2, 0, 0, 255, 1});
+    for (std::size_t i = 1; i < samples.size(); ++i) {
+      const auto& before = samples[i - 1];
+      const auto& after = samples[i];
+      world->bodies().find(player(*world).body)->position = vector(before.at("ownerPoint")) + translation;
+      const double dt = (after.at("serverTimeMs").as_number() -
+                         before.at("serverTimeMs").as_number()) / 1000;
+      world->step(dt);
+      const auto actual = world->bodies().find(petal)->position;
+      const auto expected = vector(after.at("position")) + translation;
+      const double error = (actual - expected).length();
+      // A near-centre endpoint magnifies the fitted constants' small error
+      // when projected out to the contact circle (Legendary's last sample).
+      check(error < .2, test.at("name").as_string() + " official tick " +
+          std::to_string(after.at("tick").as_integer()) + ", position error=" + std::to_string(error));
+    }
+    check(near(world->player_stats(life).petal_attraction, 144),
+          "the recorded three Mythic Lentils add their exported 48-unit bonuses");
+  }
+}
+
+void sewers_moving_orbit() {
+  const auto fixture = core::load_json(std::string(WORLD_SOURCE_ROOT) +
+      "/tests/recording/fixtures/sewers-moving-orbit.json");
+  const auto vector = [](const core::JsonValue& row) {
+    return core::Vec2{row.at(0).as_number(), row.at(1).as_number()};
+  };
+  for (const auto& test : fixture.at("cases").items()) {
+    auto world = make_world();
+    const auto& samples = test.at("samples").items();
+    const auto translation = core::Vec2{3000, 3000} - vector(samples.front().at("ownerPoint"));
+    const auto flower = player(*world).body;
+    world->bodies().find(flower)->position = {3000, 3000};
+    const auto kind = test.at("petalType").as_integer() == 40 ? w::Petal::sponge
+        : test.at("petalType").as_integer() == 49 ? w::Petal::basil : w::Petal::battery;
+    const auto petal = world->spawn_petal_from_catalog(player(*world).life, kind,
+        *w::rarity_from_client(static_cast<unsigned>(test.at("rarity").as_integer())),
+        {3000, 3000}, 65, test.at("initialPhase").as_number());
+    world->bodies().find(petal)->position = vector(samples.front().at("position")) + translation;
+    world->profile(petal)->orbit_velocity = vector(test.at("initialVelocity"));
+    // One unchanged native keyboard direction continues to move the flower.
+    // Each observed old endpoint is restored before the next tick so the
+    // assertion isolates which endpoint the orbit follows from player inertia.
+    world->enqueue_input(core::ConnectionId(1), player(*world).life, {1, 4, 0, 1000, 255, 1});
+    for (std::size_t i = 1; i < samples.size(); ++i) {
+      const auto& before = samples[i - 1];
+      const auto& after = samples[i];
+      world->bodies().find(flower)->position = vector(before.at("ownerPoint")) + translation;
+      world->step((after.at("serverTimeMs").as_number() -
+                   before.at("serverTimeMs").as_number()) / 1000);
+      const auto expected = vector(after.at("position")) + translation;
+      const double error = (world->bodies().find(petal)->position - expected).length();
+      check(error < .05, "Sewers moving orbit tick " +
+          std::to_string(after.at("tick").as_integer()) + ", error=" + std::to_string(error));
+    }
+  }
+}
+
+void sewers_attraction_motion() {
+  const auto fixture = core::load_json(std::string(WORLD_SOURCE_ROOT) +
+      "/tests/recording/fixtures/sewers-attraction-motion.json");
+  const auto vector = [](const core::JsonValue& row) {
+    return core::Vec2{row.at(0).as_number(), row.at(1).as_number()};
+  };
+  for (const auto& test : fixture.at("cases").items()) {
+    auto world = make_world();
+    const auto flower = player(*world).body;
+    const auto& samples = test.at("samples").items();
+    const auto translation = core::Vec2{3000, 3000} - vector(samples.front().at("ownerPoint"));
+    const auto petal = world->spawn_petal_from_catalog(player(*world).life, w::Petal::talisman,
+        w::Rarity::ultra, {3000, 3000}, test.at("orbitRadius").as_number(),
+        test.at("initialPhase").as_number());
+    world->bodies().find(petal)->position = vector(samples.front().at("position")) + translation;
+    world->profile(petal)->orbit_velocity = vector(test.at("initialVelocity"));
+    const auto target = world->spawn_mob(w::Mob::fly,
+        vector(samples.front().at("target").at("position")) + translation,
+        test.at("targetRadius").as_number(), 1e9);
+    world->profile(target)->map_object = w::MapObjectKind::target_dummy;
+    world->profile(target)->status.shock_until = world->elapsed() + 100;
+    world->profile(target)->damage = 0;
+    if (!test.at("initialTarget").is_null()) {
+      world->profile(petal)->attraction_target = target;
+      world->profile(petal)->attraction_until = world->elapsed() +
+          test.at("initialHoldRemainingMs").as_number() / 1000;
+    }
+    action(*world, 1, test.at("orbitRadius").as_number() == 40 ? sim::input_defend_bit : 0);
+    for (std::size_t i = 1; i < samples.size(); ++i) {
+      const auto& before = samples.at(i - 1);
+      const auto& after = samples.at(i);
+      world->bodies().find(flower)->position = vector(before.at("ownerPoint")) + translation;
+      world->bodies().find(target)->position = vector(before.at("target").at("position")) + translation;
+      const double dt = (after.at("serverTimeMs").as_number() -
+                          before.at("serverTimeMs").as_number()) / 1000;
+      world->step(dt);
+      const auto expected = vector(after.at("position")) + translation;
+      const auto actual = world->bodies().find(petal)->position;
+      const auto target_position = world->bodies().find(target)->position;
+      const double contact_radius = world->profile(target)->radius + world->profile(petal)->radius;
+      // These tests restore moving-mob endpoints externally rather than fit
+      // Fly's AI. At the final defend endpoint the stationary substitute would
+      // overlap: assert the recorded spring velocity, which contact preserves.
+      if ((expected - target_position).length() >= contact_radius) {
+        check((actual - expected).length() < .03,
+              test.at("name").as_string() + " recorded attraction tick " +
+              std::to_string(after.at("tick").as_integer()) + " error=" +
+              std::to_string((actual - expected).length()));
+      }
+      const double retention = std::pow(.992, dt * 1000);
+      const auto expected_velocity = (vector(after.at("position")) -
+          vector(before.at("position"))) * (retention / (125 * (1 - retention)));
+      check((world->profile(petal)->orbit_velocity - expected_velocity).length() < .001,
+            "recorded attraction force preserves the inferred spring velocity");
+      check(world->profile(petal)->attraction_target.valid() ==
+                !before.at("expectedTarget").is_null(),
+            "attraction distinguishes acquisition, held pursuit and release");
+    }
+  }
+}
+
+void desert_recorded_physics_motion() {
+  const auto fixture = core::load_json(std::string(WORLD_SOURCE_ROOT) +
+      "/tests/recording/fixtures/desert-physics-motion.json");
+  const auto vector = [](const core::JsonValue& row) {
+    return core::Vec2{row.at(0).as_number(), row.at(1).as_number()};
+  };
+  for (const auto& test : fixture.at("cases").items()) {
+    auto world = make_world();
+    world->enqueue_talents(core::AccountId(1), {65, 66, 67});
+    world->step(.001);  // Commit Reach before installing the recorded phase.
+    const auto life = player(*world).life;
+    const auto flower = player(*world).body;
+    const auto& samples = test.at("samples").items();
+    const auto translation = core::Vec2{3000, 3000} - vector(samples.front().at("ownerPoint"));
+    const auto kind = test.at("petalType").as_integer() == 113 ? w::Petal::lentil : w::Petal::light;
+    const auto petal = world->spawn_petal_from_catalog(life, kind,
+        *w::rarity_from_client(static_cast<unsigned>(test.at("rarity").as_integer())),
+        {3000, 3000}, samples.front().at("orbitRadius").as_number(),
+        test.at("initialPhase").as_number());
+    world->bodies().find(petal)->position = vector(samples.front().at("position")) + translation;
+    world->profile(petal)->radius = test.at("petalRadius").as_number();
+    world->profile(petal)->orbit_velocity = vector(test.at("initialVelocity"));
+    const int lentils = static_cast<int>(test.at("lentilBonus").as_number() / 48);
+    for (int i = kind == w::Petal::lentil ? 1 : 0; i < lentils; ++i) {
+      const auto support = spawn(*world, w::Petal::lentil, w::Rarity::mythic);
+      world->profile(support)->damage = 0;
+    }
+    if (std::any_of(samples.begin(), samples.end(), [](const auto& sample) {
+          return sample.at("orbitRadius").as_number() > 300;
+        })) {
+      spawn(*world, w::Petal::third_eye, w::Rarity::mythic);
+    }
+    core::EntityId target;
+    if (!test.at("targetHandle").is_null()) {
+      target = world->spawn_mob(w::Mob::scorpion,
+          vector(samples.front().at("target").at("position")) + translation,
+          test.at("targetRadius").as_number(), 1e9);
+      // Restore observed target endpoints instead of substituting local AI.
+      world->profile(target)->map_object = w::MapObjectKind::target_dummy;
+      world->profile(target)->status.shock_until = world->elapsed() + 100;
+      world->profile(target)->damage = 0;
+    }
+    for (std::size_t i = 1; i < samples.size(); ++i) {
+      const auto& before = samples[i - 1];
+      const auto& after = samples[i];
+      world->bodies().find(flower)->position = vector(before.at("ownerPoint")) + translation;
+      if (target.valid()) {
+        world->bodies().find(target)->position = vector(before.at("target").at("position")) + translation;
+      }
+      const auto control = test.at("angularSpeed").as_number() < 1 ? 0 : 255;
+      world->enqueue_input(core::ConnectionId(1), life,
+          {static_cast<std::uint32_t>(i), static_cast<std::uint8_t>(
+              sim::input_baseline_bit | before.at("actions").as_integer()), 0, 0,
+           static_cast<std::uint8_t>(control), 1});
+      const double dt = (after.at("serverTimeMs").as_number() -
+                         before.at("serverTimeMs").as_number()) / 1000;
+      world->step(dt);
+      const auto actual = world->bodies().find(petal)->position;
+      const auto expected = vector(after.at("position")) + translation;
+      const double error = (actual - expected).length();
+      check(error < .05, test.at("name").as_string() + " Desert tick " +
+          std::to_string(after.at("tick").as_integer()) + " error=" + std::to_string(error));
+      check(near(world->profile(petal)->orbit_radius, before.at("orbitRadius").as_number()),
+            "Desert fixture uses the measured stance, Reach, Third Eye and Light radii");
+      check(world->profile(petal)->attraction_target.valid() ==
+                !before.at("expectedTarget").is_null(),
+            "Desert native motion distinguishes free flight, held pursuit and timed release");
+    }
+  }
+}
+
+void sewers_bubble_trajectory() {
+  const auto evidence = core::load_json(std::string(WORLD_SOURCE_ROOT) +
+      "/docs/protocol/evidence/sewers-bubble-impulse.json");
+  const auto vector = [](const core::JsonValue& row) {
+    return core::Vec2{row.at(0).as_number(), row.at(1).as_number()};
+  };
+  for (const auto& test : evidence.at("cases").items()) {
+    auto world = make_world();
+    const auto flower = player(*world).body;
+    std::vector<core::EntityId> bubbles;
+    for (const auto& bubble : test.at("bubbles").items()) {
+      (void)bubble;
+      bubbles.push_back(spawn(*world, w::Petal::bubble, w::Rarity::mythic));
+    }
+    // Moon's documented response uses the same summed impulse. It was not
+    // equipped in this nine-burst capture; the flower endpoints are recorded.
+    const auto moon = spawn(*world, w::Petal::moon);
+    steps(*world, 5);
+    const auto& samples = test.at("ownerEndpoints").items();
+    const auto& before = samples.at(1);
+    const auto translation = core::Vec2{3000, 3000} - vector(before.at("position"));
+    world->bodies().find(flower)->position = {3000, 3000};
+    world->bodies().find(moon)->position = {3000, 3000};
+    const auto previous_recoil = vector(test.at("retainedVelocityBeforePop"));
+    world->profile(flower)->knockback = previous_recoil;
+    world->profile(moon)->knockback = previous_recoil;
+    for (std::size_t i = 0; i < bubbles.size(); ++i) {
+      world->bodies().find(bubbles[i])->position =
+          vector(test.at("bubbles").at(i).at("before").at("position")) + translation;
+    }
+    action(*world, 1, sim::input_defend_bit);
+    for (std::size_t i = 2; i < samples.size(); ++i) {
+      const auto& after = samples.at(i);
+      const double elapsed = (after.at("serverTimeMs").as_number() -
+                              before.at("serverTimeMs").as_number()) / 1000;
+      const double dt = (after.at("serverTimeMs").as_number() -
+                          samples.at(i - 1).at("serverTimeMs").as_number()) / 1000;
+      world->step(dt);
+      // Remove fitted constant steering to isolate the recorded recoil.
+      const auto expected = vector(after.at("position")) + translation -
+                            vector(test.at("decayFit").at("driftVelocity")) * elapsed;
+      const auto actual = world->bodies().find(flower)->position;
+      const double tolerance = i == 2 ? .12 : .95;
+      check((actual - expected).length() < tolerance,
+            "Sewers Bubble impulse/integration tick " +
+            std::to_string(after.at("tick").as_integer()));
+      check((world->bodies().find(moon)->position - actual).length() < 1e-6,
+            "Moon receives the same Bubble impulse and subsequent damped travel");
+    }
+    check(std::none_of(bubbles.begin(), bubbles.end(), [&](auto id) {
+            return world->bodies().find(id) != nullptr;
+          }), "Every popped Bubble enters its own reload");
+  }
+}
+
+void petal_projection_preserves_swept_path() {
+  const auto launch = [](w::WorldInstance& world) {
+    const auto petal = spawn(world, w::Petal::basic);
+    world.bodies().find(petal)->position =
+        world.bodies().find(player(world).body)->position + core::Vec2{200, 0};
+    world.profile(petal)->orbit_velocity = {6.2, -3};
+    return petal;
+  };
+  auto control = make_attraction_world();
+  const auto control_petal = launch(*control);
+  const auto previous = control->bodies().find(control_petal)->position;
+  control->step(.04);
+  const auto endpoint = control->bodies().find(control_petal)->position;
+  const auto mob_center = endpoint - core::Vec2{10, 0};
+  const auto projected = mob_center + core::Vec2{85, 0};
+  // This small target lies on the artificial previous->projected line, away
+  // from both the actual flight and the endpoint's radial correction segment.
+  const auto decoy_center = (previous + projected) * .5;
+  for (const bool reversed : {false, true}) {
+    auto world = make_attraction_world();
+    const auto petal = launch(*world);
+    const auto target = [&](core::Vec2 position, double radius) {
+      const auto mob = world->spawn_mob(w::Mob::rock, position, radius, 1000);
+      world->profile(mob)->map_object = w::MapObjectKind::target_dummy;
+      world->profile(mob)->damage = world->profile(mob)->armor = 0;
+      return mob;
+    };
+    core::EntityId large, decoy;
+    if (reversed) {
+      decoy = target(decoy_center, 1);
+      large = target(mob_center, 75);
+    } else {
+      large = target(mob_center, 75);
+      decoy = target(decoy_center, 1);
+    }
+    world->step(.04);
+    check(world->profile(large)->health < 1000 && near(world->profile(decoy)->health, 1000),
+          "radial correction cannot create swept damage to another target in either spawn order");
+    check((world->bodies().find(petal)->position - projected).length() < 1e-6 &&
+              (world->profile(petal)->orbit_velocity -
+               control->profile(control_petal)->orbit_velocity).length() < 1e-6,
+          "a real contact projects the endpoint while preserving free-flight velocity");
+  }
+}
+
+void desert_stick_sequential_summons_and_lifetime() {
+  const auto summons = [](const w::WorldInstance& world) {
+    std::vector<core::EntityId> result;
+    for (const auto& body : world.bodies().snapshot()) {
+      const auto* value = world.profile(body.id);
+      if (value && value->kind == w::EntityKind::mob && value->mob == w::Mob::sandstorm &&
+          value->owner == core::AccountId(1)) result.push_back(body.id);
+    }
+    return result;
+  };
+  auto world = make_world();
+  const auto stick = spawn(*world, w::Petal::stick, w::Rarity::legendary);
+  steps(*world, 99);
+  check(summons(*world).empty(), "Stick waits five seconds before its first summon");
+  world->step(.05);
+  auto active = summons(*world);
+  check(active.size() == 1 && world->profile(stick),
+        "Desert Stick summons one Sandstorm and keeps its physical petal in orbit");
+  if (active.empty()) return;
+  const auto first = active.front();
+  const auto* value = world->profile(first);
+  check(near(value->health, attribute(w::Petal::stick, w::Rarity::legendary, "mob_health")) &&
+            near(value->damage, attribute(w::Petal::stick, w::Rarity::legendary, "mob_damage")),
+        "allied Sandstorm health and damage use Stick attributes rather than wild mob stats");
+  check(value->radius >= 72 && value->radius <= 108,
+        "Legendary allied Sandstorm uses Desert's observed72..108 radius range");
+  steps(*world, 99);
+  check(summons(*world).size() == 1, "Stick never emits a second summon before the next five-second cycle");
+  world->step(.05);
+  check(summons(*world).size() == 2, "Stick repeats activation without a four-second reload");
+  steps(*world, 200);
+  check(summons(*world).size() == 4 && world->profile(first),
+        "one intact Stick accumulates four living Sandstorms over twenty seconds");
+  steps(*world, 100);
+  check(summons(*world).size() == 4 && !world->profile(first) && world->profile(stick),
+        "the first Sandstorm expires twenty seconds after birth while the Stick replaces it");
+  check(world->drops().empty(), "expiration of an allied summon grants no wild-mob loot");
+  bool native_death = false;
+  for (const auto& event : world->events()) {
+    if (event.entity == first && event.type == "death" && event.cause == "summon-expired") {
+      native_death = true;
+    }
+  }
+  check(native_death, "summon expiration uses the existing native death projection");
+
+  auto talented = make_world();
+  talented->enqueue_talents(core::AccountId(1), {27, 32, 33, 34, 35, 36, 37});
+  talented->step(.05);
+  spawn(*talented, w::Petal::stick, w::Rarity::legendary);
+  steps(*talented, 99);
+  check(summons(*talented).empty(), "Reload talents do not shorten Stick's five-second activation");
+  talented->step(.05);
+  active = summons(*talented);
+  check(active.size() == 1, "Stick still summons sequentially with Reload and Summoner talents");
+  if (!active.empty()) {
+    value = talented->profile(active.front());
+    const double multiplier = talented->talent_stats(core::AccountId(1)).summoner;
+    check(near(value->health, 2430 * multiplier) && near(value->damage, 2430 * multiplier),
+          "Summoner increases both Sandstorm health and damage");
+  }
+}
+
+void honey_ground_lure() {
+  auto world = make_world();
+  const auto honey = spawn(*world, w::Petal::honey, w::Rarity::rare);
+  steps(*world, 12);
+  check(world->profile(honey) && world->profile(honey)->orbit,
+        "Honey remains in orbit until either action button is held");
+  action(*world, 1, sim::input_attack_bit);
+  world->step(.05);
+  check(world->profile(honey) && !world->profile(honey)->orbit,
+        "activated Honey becomes the native ground petal entity");
+  if (!world->bodies().find(honey)) return;
+  const auto ground = world->bodies().find(honey)->position;
+  world->bodies().find(player(*world).body)->position = ground + core::Vec2{600, 0};
+  const auto ant = world->spawn_mob_from_catalog(w::Mob::ant_worker, w::Rarity::common,
+                                                  ground + core::Vec2{0, 180});
+  world->profile(ant)->damage = 0;
+  steps(*world, 15);
+  check((world->bodies().find(honey)->position - ground).length() < 1e-6,
+        "dropped Honey stays on the ground when the flower moves away");
+  check((world->bodies().find(ant)->position - ground).length() < 170,
+        "an eligible mob approaches the ground Honey rather than its distant owner");
+  world->profile(ant)->damage = 100000;
+  world->bodies().find(ant)->position = ground;
+  world->step(.05);
+  check(!world->bodies().find(honey),
+        "an attracted mob consumes ground Honey through normal contact damage");
+}
+}  // namespace
+
+int main() {
+  leaf_rate_and_owner();
+  basil_passive_healing_recipients();
+  disc_collision_damage_resistance();
+  yucca_stance_and_cooldown();
+  starfish_threshold_and_recharge();
+  fang_waits_for_a_hit();
+  unstackable_selection_and_recharge();
+  disabling_resets_petals_without_break_effects();
+  nonextending_attack_petals();
+  special_orbits();
+  orb_activation_and_projectile_radius();
+  healing_activation_and_attack_radius();
+  root_accumulation_and_cog_steps();
+  powder_cap_and_compass_tracking();
+  shell_shield_and_shovel_burrow();
+  uranium_rate_and_activation();
+  uranium_ground_lifecycle();
+  uranium_owner_groups_and_poison_talent();
+  uranium_deploys_before_shovel();
+  natural_petal_attraction();
+  fang_petal_attraction();
+  petal_attraction_uses_orbit_target();
+  recorded_attraction_motion();
+  sewers_moving_orbit();
+  sewers_attraction_motion();
+  desert_recorded_physics_motion();
+  sewers_bubble_trajectory();
+  petal_projection_preserves_swept_path();
+  desert_stick_sequential_summons_and_lifetime();
+  honey_ground_lure();
+  if (failures) return 1;
+  std::cout << "petal recording behavior tests passed\n";
+}

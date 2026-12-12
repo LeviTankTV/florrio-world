@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>florr.io Admin</title>
+<style>
+body{margin:0;background:#14161a;color:#e8eaed;font:14px system-ui;padding:16px}
+h1{font-size:18px;margin:0 0 12px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;max-width:900px}
+.card{background:#1e2126;border:1px solid #2c3138;border-radius:8px;padding:12px}
+.card h2{font-size:14px;margin:0 0 8px;color:#8ab8f8}
+label{display:block;font-size:11px;color:#9aa0a6;margin:6px 0 2px}
+input,button{font:inherit;padding:6px;border-radius:5px;border:1px solid #3c4149;background:#14161a;color:#e8eaed;width:100%}
+button{background:#2d5a88;cursor:pointer;margin-top:8px;font-weight:600}
+table{width:100%;border-collapse:collapse;font-size:12px}
+td,th{text-align:left;padding:4px;border-bottom:1px solid #2c3138}
+.full{grid-column:1/-1}
+#status{font-size:12px;margin-top:8px;min-height:16px}
+.ok{color:#81c995}.err{color:#f28b82}
+.mini{width:auto;padding:2px 10px;margin:0}
+</style>
+</head>
+<body>
+<h1>florr.io — Admin Panel</h1>
+<div class="grid">
+  <div class="card full">
+    <h2>Игроки онлайн <button class="mini" onclick="loadPlayers()">refresh</button></h2>
+    <table id="players"><thead><tr><th>account</th><th>x</th><th>y</th><th>alive</th></tr></thead><tbody></tbody></table>
+  </div>
+  <div class="card">
+    <h2>Выдать петалы</h2>
+    <label>account</label><input id="g_acc" type="number">
+    <label>type (petal id 1-118)</label><input id="g_type" type="number" value="1">
+    <label>rarity (0-9)</label><input id="g_rar" type="number" value="0">
+    <label>count</label><input id="g_cnt" type="number" value="1">
+    <button onclick="give()">Выдать</button>
+  </div>
+  <div class="card">
+    <h2>Спавн моба</h2>
+    <label>mob (sid, напр. worker_ant)</label><input id="s_mob" value="worker_ant">
+    <label>rarity (0-9)</label><input id="s_rar" type="number" value="7">
+    <label>рядом с account</label><input id="s_near" type="number" placeholder="или x/y ниже">
+    <label>x</label><input id="s_x" type="number">
+    <label>y</label><input id="s_y" type="number">
+    <button onclick="spawn()">Спавн</button>
+  </div>
+  <div class="card full">
+    <h2>Телепорт</h2>
+    <label>account (кого)</label><input id="t_acc" type="number">
+    <label>к account</label><input id="t_to" type="number" placeholder="или x/y ниже">
+    <label>x</label><input id="t_x" type="number">
+    <label>y</label><input id="t_y" type="number">
+    <button onclick="teleport()">Телепортировать</button>
+  </div>
+</div>
+<div id="status"></div>
+<script>
+const $=id=>document.getElementById(id),S=$('status');
+function say(m,ok){S.className=ok?'ok':'err';S.textContent=m;}
+async function api(path,opts){
+  const r=await fetch(path,opts),t=await r.text();
+  let j;try{j=JSON.parse(t)}catch{j={}}
+  if(!r.ok)throw new Error(j.error||t||('HTTP '+r.status));
+  return j;
+}
+async function loadPlayers(){
+  try{
+    const j=await api('/world/admin/players');
+    document.querySelector('#players tbody').innerHTML=
+      j.players.map(p=>'<tr><td>'+p.account+'</td><td>'+p.x.toFixed(0)+'</td><td>'+p.y.toFixed(0)+'</td><td>'+(p.alive?'yes':'no')+'</td></tr>').join('')
+      ||'<tr><td colspan="4">нет игроков</td></tr>';
+    say('обновлено',true);
+  }catch(e){say('ошибка: '+e.message,false)}
+}
+async function give(){
+  try{await api('/world/admin/give?account='+$('g_acc').value+'&type='+$('g_type').value+'&rarity='+$('g_rar').value+'&count='+$('g_cnt').value,{method:'POST'});say('выдано',true);}
+  catch(e){say('ошибка: '+e.message,false)}
+}
+async function spawn(){
+  try{
+    let q='/world/admin/spawn?mob='+encodeURIComponent($('s_mob').value)+'&rarity='+$('s_rar').value;
+    q+=$('s_near').value?'&near='+$('s_near').value:'&x='+$('s_x').value+'&y='+$('s_y').value;
+    await api(q,{method:'POST'});say('моб заспавнен',true);
+  }catch(e){say('ошибка: '+e.message,false)}
+}
+async function teleport(){
+  try{
+    let q='/world/admin/teleport?account='+$('t_acc').value;
+    q+=$('t_to').value?'&to='+$('t_to').value:'&x='+$('t_x').value+'&y='+$('t_y').value;
+    await api(q,{method:'POST'});say('телепортирован',true);
+  }catch(e){say('ошибка: '+e.message,false)}
+}
+loadPlayers();setInterval(loadPlayers,5000);
+</script>
+</body>
+</html>
