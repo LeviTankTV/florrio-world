@@ -6,7 +6,13 @@ for (const t of tsj.tiles) imgToGid[t.image] = t.id + 1;
 const G = {
   floor: [imgToGid['pyramid_floor_c_0.svg'], imgToGid['pyramid_floor_c_1.svg'],
     imgToGid['pyramid_floor_c_2.svg'], imgToGid['pyramid_floor_c_3.svg']],
-  wall: imgToGid['pyramid_wall_c_0.svg'],
+  // Wall edge variants (comb walls): c = interior, tl = top/left lit edge,
+  // l = left shadow edge, bri = right/bottom shadow edge. Chosen per-cell by
+  // which sides face open space so maze walls get a visible outline.
+  wallC: imgToGid['pyramid_wall_c_0.svg'],
+  wallTL: imgToGid['pyramid_wall_tl_0.svg'],
+  wallL: imgToGid['pyramid_wall_l_0.svg'],
+  wallBRI: imgToGid['pyramid_wall_bri_0.svg'],
   honey: [imgToGid['pvp_c_0.svg'], imgToGid['pvp_c_1.svg'],
     imgToGid['pvp_c_2.svg'], imgToGid['pvp_c_3.svg']],
 };
@@ -65,8 +71,20 @@ for (let y = 0; y < H; y++) {
   for (let x = 0; x < W; x++) {
     const i = y * W + x;
     const v = ((x % 2) * 2 + (y % 2)) % 4;
-    if (open[i]) ground[i] = honeyMask[i] ? G.honey[v] : G.floor[v];
-    else wall[i] = G.wall;
+    if (open[i]) {
+      ground[i] = honeyMask[i] ? G.honey[v] : G.floor[v];
+    } else {
+      // Pick a wall edge variant by which sides face walkable space.
+      const openU = y > 0 && open[i - W];
+      const openD = y < H - 1 && open[i + W];
+      const openL = x > 0 && open[i - 1];
+      const openR = x < W - 1 && open[i + 1];
+      if (openU && openL) wall[i] = G.wallTL;
+      else if (openU) wall[i] = G.wallTL;
+      else if (openL) wall[i] = G.wallL;
+      else if (openD || openR) wall[i] = G.wallBRI;
+      else wall[i] = G.wallC;
+    }
   }
 }
 
@@ -81,6 +99,25 @@ function layer(name, cells, id) {
 }
 import { gzipSync } from 'node:zlib';
 
+// Difficulty bands spanning the whole map (Alt rarity overlay + spawn logic).
+// Depth grows northward from the south spawn: Common -> Ultra/Super.
+// Rectangles (x/y/width/height, no polygon) + short mobs keep the tmj within the
+// smallest free map slot; density defaults to 1 in the compiler, mobs is required.
+const bandObjs = [
+  { y: 38, h: 8, difficulty: '-2', mobs: 'bee:1' },        // south / spawn: Common
+  { y: 30, h: 8, difficulty: '8', mobs: 'bee:1' },
+  { y: 20, h: 10, difficulty: '25', mobs: 'hornet:1' },
+  { y: 10, h: 10, difficulty: '45', mobs: 'hornet:1' },
+  { y: 0, h: 10, difficulty: '68', mobs: 'spider:1' },     // north deep: Ultra/Super
+].map((b, i) => ({
+  height: b.h * 512, id: 110 + i, type: 'spawn_mobs',
+  visible: true, width: 46 * 512, x: 0, y: b.y * 512,
+  properties: [
+    { name: 'difficulty', type: 'string', value: b.difficulty },
+    { name: 'mobs', type: 'string', value: b.mobs },
+  ],
+}));
+
 const objs = [
   { height: 0, id: 100, name: 'to_garden', point: true,
     properties: [{ name: 'map', type: 'string', value: 'garden' },
@@ -90,27 +127,7 @@ const objs = [
     type: 'warp_destination', visible: true, width: 0, x: 23 * 512, y: 42 * 512 + 64 },
   { height: 2048, id: 102, name: '', rotation: 0, type: 'respawn_area', visible: true,
     width: 2048, x: 19 * 512, y: 40 * 512 },
-  { height: 0, id: 110, name: '', rotation: 0, type: 'spawn_mobs', visible: true, width: 0,
-    x: 4 * 512, y: 4 * 512,
-    polygon: [{ x: 0, y: 0 }, { x: 14 * 512, y: 0 }, { x: 14 * 512, y: 14 * 512 }, { x: 0, y: 14 * 512 }],
-    properties: [
-      { name: 'density', type: 'string', value: '1.2' },
-      { name: 'difficulty', type: 'string', value: '-2' },
-      { name: 'mobs', type: 'string', value: 'bee:59;ladybug:54;bumble_bee:8;ant_baby:20' } ] },
-  { height: 0, id: 111, name: '', rotation: 0, type: 'spawn_mobs', visible: true, width: 0,
-    x: 30 * 512, y: 4 * 512,
-    polygon: [{ x: 0, y: 0 }, { x: 14 * 512, y: 0 }, { x: 14 * 512, y: 14 * 512 }, { x: 0, y: 14 * 512 }],
-    properties: [
-      { name: 'density', type: 'string', value: '1.4' },
-      { name: 'difficulty', type: 'string', value: '0' },
-      { name: 'mobs', type: 'string', value: 'bee:59;hornet:43;bumble_bee:8;spider:30' } ] },
-  { height: 0, id: 112, name: '', rotation: 0, type: 'spawn_mobs', visible: true, width: 0,
-    x: 4 * 512, y: 30 * 512,
-    polygon: [{ x: 0, y: 0 }, { x: 14 * 512, y: 0 }, { x: 14 * 512, y: 14 * 512 }, { x: 0, y: 14 * 512 }],
-    properties: [
-      { name: 'density', type: 'string', value: '1.0' },
-      { name: 'difficulty', type: 'string', value: '-4' },
-      { name: 'mobs', type: 'string', value: 'ladybug:54;bee:59;ant_worker:25;rock:20' } ] },
+  ...bandObjs,
 ];
 
 const tmj = {
