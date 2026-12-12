@@ -1,0 +1,6 @@
+<svg viewBox="0 0 256 256">
+<path fill="#e0921f" d="M0 0h256v256H0Z"/>
+<path fill="#f6b83d" d="M0 64l32-32h96l32 32v64l-32 32H32L0 128Z"/>
+<path fill="#a5661a" d="M0 216h256v40H0Zm216-216h40v256h-40Z"/>
+<path fill="#fbc96a" d="M48 72l24-24h40l8 8-32 32H48Z"/>
+</svg>

@@ -7,6 +7,7 @@
 
 #include <array>
 #include <cstdint>
+#include <cstdlib>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -61,6 +62,9 @@ struct GuestProfile {
   std::string support_pin;
   std::string nickname;
   std::int64_t experience{};
+  // Account star balance (shop currency). Probe: the first ZigZag i64 of the profile,
+  // written as 0 until now, sits next to the Level Bar value; WORLD_STARS_TEST sets it.
+  std::int64_t stars{};
   std::array<std::uint32_t, protocol::profile::inventory_count> inventory{};
   std::array<std::uint8_t, protocol::profile::progress_bytes> progress{};
   std::array<std::uint8_t, protocol::profile::talent_bytes> talents{};
@@ -71,6 +75,19 @@ struct GuestProfile {
   // Day number inside the seven-day bonus cycle; the client lights one wheel
   // segment per day and the centre on the x12 day.
   std::uint32_t bonus_streak{};
+  // Decode harness: extra flag+time records appended to the bonus tag.
+  std::uint32_t bonus_tail{};
+  // Daily shop (profile tag 10, read by f2540 -> f1608 -> f479): variant 1 carries
+  // ten slots of {petal type, rarity, extra}. When shop_present is false the tag is
+  // not sent and the Shop tab keeps showing question marks.
+  struct ShopSlot {
+    std::uint8_t type{};    // client petal id, 0 = empty slot, must be < 119
+    std::uint8_t rarity{};  // client rarity, 0..9
+    std::uint8_t extra{};   // third byte of the slot (meaning not decoded yet)
+  };
+  static constexpr std::size_t shop_slot_count = 10;
+  bool shop_present{};
+  std::array<ShopSlot, shop_slot_count> shop_slots{};
   // Raw extra tag bytes for decode experiments, taken from
   // data/local/profile_extra.txt (hex). Empty in normal play.
   std::vector<std::uint8_t> extra_profile_tags;
@@ -90,14 +107,30 @@ inline std::vector<std::uint8_t> profile_command(const GuestProfile& profile) {
       .cstring(profile.token)
       .cstring(profile.support_pin)
       .cstring(profile.nickname);
-  body.u8(0);  // optional u64 absent, following boolean false; next read aligns.
+  // Optional u64 right after the nickname. WORLD_PROFILE_PURCHASED=N sends the
+  // value N, so the client can see a star purchase history.
+  const char* purchased = std::getenv("WORLD_PROFILE_PURCHASED");
+  const long long purchased_value = purchased != nullptr ? std::strtoll(purchased, nullptr, 10) : 0;
+  if (purchased_value > 0) {
+    body.u8(1).varint64(purchased_value);
+  } else {
+    body.u8(0);
+  }
   // The second ZigZag i64 updates the native Level Bar.
-  body.varint64(0).varint64(profile.experience);
+  body.varint64(profile.stars).varint64(profile.experience);
   for (const auto count : profile.inventory) {
     body.varuint(count);
   }
   body.append(profile.progress);
-  body.u8(profile.has_passkey ? 8 : 0);  // Fourth packed profile flag in f2594.
+  // Fourth packed profile flag in f2594 (bit 3 = passkey).
+  // WORLD_PROFILE_FLAGS adds bits for probing: a supporter flag unlocks the
+  // fourth challenge card.
+  {
+    std::uint8_t flags = profile.has_passkey ? 8 : 0;
+    if (const char* text = std::getenv("WORLD_PROFILE_FLAGS"); text != nullptr)
+      flags = static_cast<std::uint8_t>(flags | std::strtoul(text, nullptr, 0));
+    body.u8(flags);
+  }
   body.u8(0);       // signed varint zero.
   body.varuint(0);  // consumed but not used by this client build.
 
@@ -128,6 +161,28 @@ inline std::vector<std::uint8_t> profile_command(const GuestProfile& profile) {
   // The visited_maps extension is the native home-map picker's bitset.
   body.varuint((protocol::profile::visited_maps - extension) ^ protocol::tags::xor_mask)
       .varuint(2).u16(profile.visited_main_maps);
+  // Tags are strictly ascending; each one is sent as a delta from the previous tag.
+  std::uint32_t previous_tag = protocol::profile::visited_maps;
+  // Shop tag: tag 10 = varuint variant 1, then ten slots. A slot is a varuint petal
+  // type, a raw rarity byte only when the type is non-zero, and a varuint extra byte.
+  // The client zeroes a slot whose type is 119..255 or whose rarity is above 9.
+  if (profile.shop_present) {
+    constexpr std::uint32_t shop_tag = 10;
+    Writer payload;
+    payload.varuint(1);
+    for (const auto& slot : profile.shop_slots) {
+      if (slot.type >= 119 || slot.rarity > 9 || slot.extra > 127) {
+        throw std::runtime_error("Invalid shop slot");
+      }
+      payload.varuint(slot.type);
+      if (slot.type != 0) payload.u8(slot.rarity);
+      payload.varuint(slot.extra);
+    }
+    body.varuint((shop_tag - previous_tag) ^ protocol::tags::xor_mask)
+        .varuint(static_cast<std::uint32_t>(payload.bytes.size()))
+        .append(payload.bytes);
+    previous_tag = shop_tag;
+  }
   // Bonus tag: tag 11 of the profile tag stream carries the bonus state.
   // Payload: one flag byte, then the f64 activation time when the flag is set.
   // The client itself decides "active" while now < activation + 7200 s.
@@ -139,9 +194,14 @@ inline std::vector<std::uint8_t> profile_command(const GuestProfile& profile) {
     } else {
       payload.u8(0);
     }
+    // Extra records for field probing: a leading kind byte, then the same
+    // flag+time shape. Kinds 2..N follow the bonus record.
+    for (std::uint32_t record = 0; record < profile.bonus_tail; ++record) {
+      payload.u8(static_cast<std::uint8_t>(2 + record)).u8(1).f64(profile.bonus_activated_at);
+    }
     // Tags are sent as deltas from the previous tag, XORed with the stream
     // mask, exactly like talents, gallery and visited maps above.
-    body.varuint((bonus_tag - protocol::profile::visited_maps) ^ protocol::tags::xor_mask)
+    body.varuint((bonus_tag - previous_tag) ^ protocol::tags::xor_mask)
         .varuint(static_cast<std::uint32_t>(payload.bytes.size()))
         .append(payload.bytes);
   }

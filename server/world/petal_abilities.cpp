@@ -340,6 +340,11 @@ void WorldInstance::update_petals(double dt) {
           slot.active_seconds * behavior_value.param("oscillationSpeed", 5.0));
       value->orbit_radius += behavior_value.param("oscillationRange", 400.0) * wave;
     }
+    if (slot.kind == Petal::rubber) {
+      // Rubber hugs the player: a tight orbit just outside the flower instead
+      // of the wide neutral/attack ring (Root stays on the flower likewise).
+      value->orbit_radius = owner_profile->radius + slot.radius + 6.0;
+    }
     value->orbit_phase = slot.phase;
     // Sewers free-flight inversion matches the preceding flower endpoint
     // (median radius residual .00265), while the new endpoint misses by 6.65.
@@ -441,7 +446,19 @@ void WorldInstance::update_petals(double dt) {
     // Lentil affects ordinary damaging petals (including itself), never fired
     // projectiles or fixed orbit layouts. Its exported bonus is already a
     // distance; multiplying it by eight inflated Ultra Lentils' reach.
-    const bool attracted = slot.damage > 0 && !wearable &&
+    // Uranium and Privet carry no direct damage stat — they hurt mobs through
+    // poison on contact — yet they are ordinary orbiting contact petals and the
+    // Lentil wiki exempts only projectiles, wearables, defensive and fixed-layout
+    // petals. The same holds for Triangle/Tomato/Clay/Domino/Bean (dynamic
+    // damage) and Lightning/Battery (contact chain lightning), so every
+    // offensive contact-type ability is attracted, not just petals carrying a
+    // flat damage stat.
+    const bool offensive =
+        slot.damage > 0 ||
+        behavior_value.ability == PetalAbility::poison ||
+        behavior_value.ability == PetalAbility::contact ||
+        behavior_value.ability == PetalAbility::lightning;
+    const bool attracted = offensive && !wearable &&
         slot.kind != Petal::orange && slot.kind != Petal::wing &&
         behavior_value.ability != PetalAbility::projectile &&
         behavior_value.ability != PetalAbility::multi_projectile &&

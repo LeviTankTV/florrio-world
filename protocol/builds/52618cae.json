@@ -124,7 +124,8 @@
     "passkey_create": 1,
     "passkey_get": 57,
     "world_loaded": 53,
-    "bonus_activate": 11
+    "bonus_activate": 11,
+    "shop_purchase": 99
   },
   "serverCommands": {
     "identity": 91,

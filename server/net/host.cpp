@@ -4,6 +4,8 @@
 #include "catalog/build_info.hpp"
 #include "core/hash.hpp"
 #include "net/dev_routes.hpp"
+#include "world/challenge.hpp"
+#include "world/shop_offer.hpp"
 
 #include <boost/asio.hpp>
 #include <boost/beast.hpp>
@@ -800,6 +802,43 @@ std::optional<std::pair<unsigned, std::string>> admin_route(Host& host,
     if (!done) {
       return bad("teleport failed (player offline)");
     }
+    return std::make_pair(200u, body);
+  }
+
+  // Daily challenges: the four mobs of the day and the stars one kill pays.
+  if (path == "/world/admin/challenges" && method == "GET") {
+    const auto mobs = florr::world::daily_challenge_mobs(florr::world::challenge_block());
+    std::string body = "{\"mobs\":[";
+    for (std::size_t index = 0; index < mobs.size(); ++index) {
+      if (index != 0) body += ',';
+      body += std::to_string(mobs[index]);
+    }
+    body += "],\"stars\":{";
+    constexpr const char* names[] = {"none", "common", "uncommon", "rare", "legendary",
+                                     "mythic", "ultra", "super", "unique"};
+    for (std::size_t rarity = 1; rarity < 9; ++rarity) {
+      if (rarity != 1) body += ',';
+      body += std::string("\"") + names[rarity] + "\":" +
+              std::to_string(florr::world::challenge_kill_stars(static_cast<int>(rarity)));
+    }
+    body += "}}";
+    return std::make_pair(200u, body);
+  }
+
+  // Shop stand of the local client (profile tag 10). The stock client has no
+  // price field, so web/shop-price.js reads this list and writes the numbers on
+  // screen; the host charges the same ones.
+  if (path == "/world/admin/shop" && method == "GET") {
+    const auto offers = florr::world::shop_offers();
+    std::string body = "{\"offers\":[";
+    for (std::size_t slot = 0; slot < offers.size(); ++slot) {
+      if (slot != 0) body += ',';
+      body += "{\"type\":" + std::to_string(offers[slot].type) + ",\"rarity\":" +
+              std::to_string(offers[slot].rarity) + ",\"discount\":" +
+              std::to_string(offers[slot].discount) + ",\"price\":" +
+              std::to_string(florr::world::shop_offer_price(offers[slot])) + '}';
+    }
+    body += "]}";
     return std::make_pair(200u, body);
   }
 

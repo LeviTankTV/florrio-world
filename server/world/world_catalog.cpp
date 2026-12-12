@@ -177,6 +177,19 @@ PetalRarityRules parse_petal_rarity(const core::JsonValue& object, Rarity expect
         rules.attributes.emplace(key, value.as_number());
       }
     }
+    // damage_range / damage2 are [min, max] arrays, not numbers, so the loop
+    // above skips them; load them into their dedicated optional fields here.
+    const auto load_pair = [&](std::string_view key)
+        -> std::optional<std::array<double, 2>> {
+      const auto* pair = attributes->find(key);
+      if (pair == nullptr || !pair->is_array() || pair->items().size() != 2) {
+        return std::nullopt;
+      }
+      return std::array<double, 2>{pair->items()[0].as_number(),
+                                   pair->items()[1].as_number()};
+    };
+    rules.damage_range = load_pair("damage_range");
+    rules.damage2 = load_pair("damage2");
   }
   return rules;
 }

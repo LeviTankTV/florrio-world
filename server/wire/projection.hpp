@@ -100,16 +100,38 @@ inline std::vector<std::uint8_t> garden_region_delta(std::uint32_t handle, std::
 // drive Target Dummy DPS, and Unix seconds drive map eligibility deadlines.
 // The original home button also requires this component.
 // Direct field46/48 consumers: reference/8dc46ade/evidence/runtime/clock-audit.json.
+// Daily-challenge deadline (field 43, f64 unix seconds, written by the original reader to
+// renderer owner+88 and read by the DailyChallenge/TimeLeft header f2109 against the
+// field 92 clock). Not yet in protocol/builds/52618cae.json, so it is declared here.
+inline constexpr std::uint32_t challenge_reset_field = 43U;
+// Daily-challenge cards (field 42). The original reader takes four varuints into
+// renderer owner+84..+87. The four daily cards in 52618cae decode to those four
+// bytes; a probe decides whether they are mob ids or star rewards.
+inline constexpr std::uint32_t challenge_cards_field = 42U;
+inline constexpr std::size_t challenge_card_count = 4;
+
 inline std::vector<std::uint8_t> world_time_delta(std::uint32_t handle,
                                                  double monotonic_milliseconds,
-                                                 double unix_seconds) {
+                                                 double unix_seconds,
+                                                 double challenge_reset_seconds = 0,
+                                                 std::span<const std::uint8_t> challenge_cards = {}) {
   if (!handle || !std::isfinite(monotonic_milliseconds) || monotonic_milliseconds < 0 ||
-      !std::isfinite(unix_seconds) || unix_seconds < 0) {
+      !std::isfinite(unix_seconds) || unix_seconds < 0 || !std::isfinite(challenge_reset_seconds) ||
+      challenge_reset_seconds < 0) {
     throw std::runtime_error("Invalid world time projection");
   }
-  return SparseEntity(handle)
-      .f64(protocol::entity_field::unix_seconds, unix_seconds)
-      .f64(protocol::entity_field::monotonic_milliseconds, monotonic_milliseconds).finish();
+  SparseEntity entity(handle);
+  entity.f64(protocol::entity_field::unix_seconds, unix_seconds)
+      .f64(protocol::entity_field::monotonic_milliseconds, monotonic_milliseconds);
+  if (challenge_reset_seconds > 0) {
+    entity.f64(challenge_reset_field, challenge_reset_seconds);
+  }
+  if (challenge_cards.size() == challenge_card_count) {
+    entity.field(challenge_cards_field, [challenge_cards](Writer& writer) {
+      for (const auto value : challenge_cards) writer.varuint(value);
+    });
+  }
+  return entity.finish();
 }
 
 // Development-only runtime overrides for maps absent from the frozen client's

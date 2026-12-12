@@ -183,6 +183,11 @@ class Guests {
                          std::uint8_t rarity, std::uint32_t experience);
   [[nodiscard]] std::vector<MobDefeatCount> mob_defeats(const std::string& token) const;
   [[nodiscard]] std::int64_t experience(const std::string& token) const;
+  // Star balance: the profile's first ZigZag i64 and the shop currency. A
+  // negative delta spends and never drops below zero; the profile version is
+  // bumped so a live client refreshes.
+  [[nodiscard]] std::int64_t stars(const std::string& token) const;
+  std::int64_t add_stars(const std::string& token, std::int64_t delta);
   // Daily drop bonus. The window lasts `bonus_active_seconds` from activation,
   // then waits until `bonus_cycle_seconds` from that same activation. Every
   // activation advances the streak; the seventh one gives x12 instead of x7.

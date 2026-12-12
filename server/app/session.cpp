@@ -9,7 +9,10 @@
 #include "wire/projection.hpp"
 #include "wire/reader.hpp"
 #include "wire/requests.hpp"
+#include "world/challenge.hpp"
 #include "world/level_stats.hpp"
+#include "world/shop_offer.hpp"
+#include "world/shop_prices.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -165,9 +168,30 @@ wire::GuestProfile stored_profile(store::Guests& guests, const LogicalSession& s
   // is reported as already present.
   result.has_passkey = true;
   result.experience = guests.experience(state.identity);
+  // Stars come from the account row, so a purchase or a reward survives a
+  // reconnect. WORLD_STARS_TEST=N still overrides the displayed balance.
+  result.stars = guests.stars(state.identity);
+  if (const char* stars = std::getenv("WORLD_STARS_TEST"); stars != nullptr) {
+    result.stars = std::strtoll(stars, nullptr, 10);
+  }
   const auto bonus = guests.bonus(state.identity);
   result.bonus_activated_at = static_cast<double>(bonus.activated_at);
   result.bonus_streak = static_cast<std::uint32_t>(std::max(bonus.streak, 0));
+  if (const char* tail = std::getenv("WORLD_BONUS_TAIL"); tail != nullptr) {
+    result.bonus_tail = static_cast<std::uint32_t>(std::max(std::atoi(tail), 0));
+  }
+  // Shop stand: WORLD_SHOP_TEST="type:rarity[:extra],..." fills the ten slots of the
+  // Shop tab (profile tag 10). Missing slots stay empty. type is a client petal id
+  // (0..118), rarity 0..9, extra 0..127.
+  // The shop always carries today's ten offers; WORLD_SHOP_TEST replaces them
+  // with a fixed stand for tests.
+  {
+    const auto offers = world::shop_offers();
+    for (std::size_t slot = 0; slot < result.shop_slots.size(); ++slot) {
+      result.shop_slots[slot] = {offers[slot].type, offers[slot].rarity, offers[slot].discount};
+    }
+    result.shop_present = !offers.empty() && offers[0].type != 0;
+  }
   // Decode harness: an operator can append raw tag bytes from a hex file to
   // test client sections (shop, challenges) without a rebuild.
   // Decode harness: WORLD_PROGRESS_TEST=<hex file> replaces the 142-byte
@@ -284,12 +308,82 @@ std::uint8_t mob_render_layer(world::Mob kind) {
 // state, not a value the host writes into browser memory.
 constexpr std::uint8_t ready_view_flags = 4;
 
+// Shop price shown by the stock client: 20 * premiumPrice(petal) times a rarity
+// multiplier (Rare 1, Legendary 20, Mythic 600, Ultra 30000). The server
+// charges exactly the number the client draws.
+// A purchase names the slot it clicked, so an explicit stand price wins over the
+// stock formula.
+std::int64_t shop_price(std::uint32_t type, int rarity, std::uint32_t discount = 0) {
+  for (const auto& offer : world::shop_offers()) {
+    if (offer.type == type && offer.rarity == rarity && offer.discount == discount &&
+        offer.price > 0)
+      return offer.price;
+  }
+  return world::shop_formula_price(type, rarity, discount);
+}
+
+// Daily challenges: four mobs of the day (world field 42). The stock client draws
+// the cards, the mob names and the rarity itself; it has no progress field and
+// sends no claim, so the host pays the stars for every kill of a challenge mob.
+// WORLD_CHALLENGE_TEST_CARDS="a,b,c,d" replaces the daily pick for tests.
+const std::array<std::uint8_t, 4>& challenge_cards() {
+  // Rebuilt every time the hourly block changes, so the cards rotate.
+  static std::int64_t block = -1;
+  static std::array<std::uint8_t, 4> cards{};
+  const auto current = world::challenge_block();
+  if (current == block) return cards;
+  block = current;
+  {
+    std::array<std::uint8_t, 4> result{};
+    result = world::daily_challenge_mobs(current);
+    const char* text = std::getenv("WORLD_CHALLENGE_TEST_CARDS");
+    if (text != nullptr) {
+      std::size_t index = 0;
+      std::size_t start = 0;
+      const std::string spec(text);
+      while (index < result.size() && start <= spec.size()) {
+        auto stop = spec.find(',', start);
+        if (stop == std::string::npos) stop = spec.size();
+        result[index++] = static_cast<std::uint8_t>(
+            std::clamp(std::strtol(spec.substr(start, stop - start).c_str(), nullptr, 10), 0L, 255L));
+        start = stop + 1;
+      }
+    }
+    cards = result;
+  }
+  return cards;
+}
+
+bool is_challenge_mob(std::uint32_t type) {
+  for (const auto card : challenge_cards())
+    if (card == type) return true;
+  return false;
+}
+
+// Deadline of the challenges (field 43). By default the top of the next hour,
+// matching the hourly refresh of the cards.
+// WORLD_CHALLENGE_TEST_HOURS=N fixes the deadline N hours after the first call.
+double challenge_reset_seconds(double now_unix) {
+  // The stock client counts down to a fixed time, so the value follows the
+  // current hourly block instead of being frozen at the first call.
+  if (const char* text = std::getenv("WORLD_CHALLENGE_TEST_HOURS"); text != nullptr) {
+    const double hours = std::strtod(text, nullptr);
+    if (hours > 0) {
+      static const double reset = now_unix + hours * 3600.0;
+      return reset;
+    }
+  }
+  return static_cast<double>((world::challenge_block() + 1) *
+                             world::challenge_block_seconds);
+}
+
 Bytes world_clock_record() {
+  const double now_unix = std::floor(std::chrono::duration<double>(
+      std::chrono::system_clock::now().time_since_epoch()).count());
   return wire::world_time_delta(
       region_handle, std::chrono::duration<double, std::milli>(
           std::chrono::steady_clock::now().time_since_epoch()).count(),
-      std::floor(std::chrono::duration<double>(
-          std::chrono::system_clock::now().time_since_epoch()).count()));
+      now_unix, challenge_reset_seconds(now_unix), challenge_cards());
 }
 
 void append_transfer_motion(LogicalSession& state, double seconds, std::vector<Bytes>& records) {
@@ -569,8 +663,16 @@ std::vector<Bytes> world_entity_records(LogicalSession& state, const world::Worl
       records.push_back(wire::petal_appearance_delta(handle, content::client_petal(entity.petal),
                                                      content::client_rarity(entity.rarity)));
       if (entity.kind == Kind::petal) {
-        const auto* owner = state.world->players().find_life(entity.owner_life);
-        const auto flower = owner ? state.wire_handles.find(owner->body) : state.wire_handles.end();
+        // Player petals are owned by their flower; flower-mob petals (Gambler,
+        // Mecha Flower) are owned by the mob entity.
+        core::EntityId owner_entity;
+        if (entity.petal_owner_entity.valid()) {
+          owner_entity = entity.petal_owner_entity;
+        } else if (const auto* owner = state.world->players().find_life(entity.owner_life)) {
+          owner_entity = owner->body;
+        }
+        const auto flower = owner_entity.valid() ? state.wire_handles.find(owner_entity)
+                                                 : state.wire_handles.end();
         if (flower != state.wire_handles.end())
           records.push_back(wire::petal_owner_delta(handle, flower->second));
       }
@@ -1112,8 +1214,14 @@ bool Sessions::commit_mob_defeat(const world::MobDefeat& defeat) {
     return true;
   }
   try {
-    guests_.record_mob_defeat(identity->second, defeat.key, content::client_mob(defeat.kind),
-                              content::client_rarity(defeat.rarity), defeat.experience);
+    const auto type = content::client_mob(defeat.kind);
+    const auto rarity = content::client_rarity(defeat.rarity);
+    guests_.record_mob_defeat(identity->second, defeat.key, type, rarity, defeat.experience);
+    // Daily challenge: each kill of a challenge mob pays stars. The stock client
+    // has no claim path, so this is the reward.
+    if (is_challenge_mob(type)) {
+      guests_.add_stars(identity->second, world::challenge_kill_stars(rarity));
+    }
     const auto level = world::level_from_experience(guests_.experience(identity->second));
     for (const auto& [token, state] : sessions_) {
       (void)token;
@@ -2089,6 +2197,34 @@ Result Session::receive(std::span<const std::uint8_t> bytes) {
               economy_feedback.push_back(
                   {++state_->reliable_sequence,
                    wire::notice_command("Action rejected: " + outcome.error)});
+            }
+            economy_changed = true;
+          }
+          if (request.command == client_command::shop_purchase) {
+            // Shop tab: charge the displayed price and add the petal.
+            wire::Reader fields(request.payload);
+            const auto type = fields.varuint();
+            const auto rarity = fields.empty() ? 0 : fields.u8();
+            const auto discount = fields.empty() ? 0U : fields.varuint();
+            const auto price = shop_price(type, rarity, discount);
+            const auto balance = sessions_.guests_.stars(state_->identity);
+            if (price > balance) {
+              economy_feedback.push_back(
+                  {++state_->reliable_sequence,
+                   wire::notice_command("You do not have enough stars.")});
+            } else {
+              const auto key =
+                  "shop:" + state_->connection_token + ":" + std::to_string(request.sequence);
+              const auto bought =
+                  sessions_.guests_.pickup(state_->identity, key, type, rarity, 1,
+                                           "w2-local-shop/1");
+              if (!bought.committed) {
+                economy_feedback.push_back(
+                    {++state_->reliable_sequence,
+                     wire::notice_command("Purchase failed: " + bought.error)});
+              } else {
+                sessions_.guests_.add_stars(state_->identity, -price);
+              }
             }
             economy_changed = true;
           }

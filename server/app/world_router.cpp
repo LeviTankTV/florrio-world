@@ -279,16 +279,46 @@ void WorldRouter::update_termite_mounds() {
             for (int attempt = 0; attempt < 96; ++attempt) {
               const core::Vec2 candidate{min_x + span_x * unit(), min_y + span_y * unit()};
               if ((candidate - origin).length() < 420.0) continue;
-              if (arena->map().blocked(candidate, clearance)) continue;
+              // reachable() = not blocked AND flood-fill reachable from the
+              // entrance. blocked() alone let candidates land in the sealed void
+              // outside the room's walls (no collision geometry there), spawning
+              // the mob "behind the room" where nothing could ever reach it.
+              if (!arena->map().reachable(candidate, clearance)) continue;
               return candidate;
             }
-            const double angle = filled * 2.399963;
-            return origin + core::Vec2{std::cos(angle), std::sin(angle)} * 460.0;
+            // Fallback: expanding ring search for any reachable spot. The old
+            // check-free 460px point could drop the mob inside a pillar.
+            for (int ring = 1; ring <= 12; ++ring) {
+              const double distance = 180.0 + 100.0 * static_cast<double>(ring);
+              for (int step = 0; step < 20; ++step) {
+                const double angle = 6.283185307179586 * static_cast<double>(step) / 20.0 +
+                                     filled * 2.399963;
+                const core::Vec2 candidate{origin.x + std::cos(angle) * distance,
+                                           origin.y + std::sin(angle) * distance};
+                if (candidate.x < region.min_x + clearance ||
+                    candidate.x > region.max_x - clearance ||
+                    candidate.y < region.min_y + clearance ||
+                    candidate.y > region.max_y - clearance) {
+                  continue;
+                }
+                if (!arena->map().reachable(candidate, clearance)) continue;
+                return candidate;
+              }
+            }
+            return origin + core::Vec2{std::cos(filled * 2.399963),
+                                       std::sin(filled * 2.399963)} * 460.0;
           };
           // Wiki rarity split: in Super and higher mounds the Overmind keeps the
           // mound's own rarity while the rest of the colony is Ultra.
           const bool high_rarity = world::client_rarity(e.rarity) >= 7;
-          const auto mob_rarity = high_rarity ? world::Rarity::ultra : e.rarity;
+          // Intentional balance nerf (deviates from the wiki): a Mythic mound's
+          // colony drops to Legendary, with only a few scattered stragglers kept
+          // Mythic below. The Overmind still spawns at the mound's own (Mythic)
+          // rarity, so a Mythic room ends with 4 Mythic mobs and the rest Legendary.
+          const bool mythic_mound = world::client_rarity(e.rarity) == 5;
+          const auto mob_rarity = high_rarity   ? world::Rarity::ultra
+                                  : mythic_mound ? world::Rarity::legendary
+                                                 : e.rarity;
           // The Overmind is always close to the entry so the player meets it at
           // once: a distant random spot made the boss look absent.
           const auto overmind_point = [&]() {
@@ -310,12 +340,13 @@ void WorldRouter::update_termite_mounds() {
                     point.y < region.min_y + core || point.y > region.max_y - core) {
                   continue;
                 }
-                if (arena->map().blocked(point, core)) continue;
+                if (!arena->map().reachable(point, core)) continue;
                 return point;
               }
             }
             return colony_point();
           };
+          int colony_seen = 0;
           const auto group = [&](world::Mob kind, int count, world::Rarity rarity) {
             if (kind == world::Mob::termite_overmind) {
               ++filled;
@@ -331,9 +362,16 @@ void WorldRouter::update_termite_mounds() {
                 std::clamp(world::mob_core_radius(arena->sample_mob_radius(kind, rarity)), 48.0, 500.0);
             for (int i = 0; i < count; ++i) {
               ++filled;
+              // Mythic-mound nerf: keep 3 scattered stragglers Mythic across the
+              // 39-mob colony (spawn indices 6, 19, 32); the rest are Legendary.
+              world::Rarity mob = rarity;
+              if (mythic_mound && colony_seen >= 6 && (colony_seen - 6) % 13 == 0) {
+                mob = world::Rarity::mythic;
+              }
               stocked.colony.push_back(
-                  arena->spawn_mob_from_catalog(kind, rarity, colony_point()));
-              stocked.colonists.emplace_back(kind, rarity);
+                  arena->spawn_mob_from_catalog(kind, mob, colony_point()));
+              stocked.colonists.emplace_back(kind, mob);
+              ++colony_seen;
             }
             clearance = 48.0;
           };

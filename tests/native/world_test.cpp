@@ -764,6 +764,88 @@ void rotation_control_lifecycle() {
   check(player->orbit_speed_control == 1,
         "a delayed input for the old life cannot change the respawned rotation setting");
 }
+void flower_mob_petals_persist() {
+  w::WorldInstance world(core::WorldInstanceId(78), garden(), 78, content_catalog());
+  world.enqueue_join(core::AccountId(78), core::ConnectionId(781));
+  world.step(.05);
+  const auto gambler =
+      world.spawn_mob_from_catalog(w::Mob::gambler, w::Rarity::unique, world.spawn_point());
+  const auto mecha = world.spawn_mob_from_catalog(
+      w::Mob::mecha_flower, w::Rarity::unique, world.spawn_point() + core::Vec2{500, 0});
+  check(gambler.valid() && mecha.valid(), "flower mobs spawn");
+  auto petal_count = [&]() {
+    int count = 0;
+    for (const auto& entity : world.visible_entities()) {
+      if (entity.kind == w::EntityKind::petal && entity.petal_owner_entity.valid()) ++count;
+    }
+    return count;
+  };
+  check(petal_count() == 20, "unique flower mobs spawn ten petals each (got " +
+                                 std::to_string(petal_count()) + ")");
+  // The gambler aggros the joined player; run a full minute of simulation and
+  // verify the rings neither drift away nor get culled over time.
+  for (int tick = 0; tick < 1200; ++tick) {
+    world.step(.05);
+    if (tick % 60 == 59) {
+      const auto gambler_view = world.view(gambler);
+      const auto mecha_view = world.view(mecha);
+      std::cerr << "tick=" << tick << " petals=" << petal_count()
+                << " gambler=" << (gambler_view ? "alive hp=" + std::to_string(gambler_view->health)
+                                                : "GONE")
+                << " mecha=" << (mecha_view ? "alive hp=" + std::to_string(mecha_view->health)
+                                            : "GONE")
+                << "\n";
+    }
+    if (tick % 300 == 299) {
+      check(petal_count() == 20, "flower-mob petals persist at t=" + std::to_string(tick));
+    }
+  }
+  check(petal_count() == 20, "flower-mob petals survive a minute of aggro simulation");
+  // Every petal must still orbit its owner just outside the body.
+  for (const auto& entity : world.visible_entities()) {
+    if (entity.kind != w::EntityKind::petal || !entity.petal_owner_entity.valid()) continue;
+    const auto owner = world.view(entity.petal_owner_entity);
+    check(owner.has_value(), "petal owner still visible");
+    if (owner) {
+      const auto gap = (entity.position - owner->position).length();
+      check(gap > owner->radius && gap < owner->radius + 200,
+            "petal orbits just outside its owner body");
+    }
+  }
+}
+void gambler_aggros_and_charges() {
+  w::WorldInstance world(core::WorldInstanceId(80), garden(), 80, content_catalog());
+  world.enqueue_join(core::AccountId(80), core::ConnectionId(801));
+  world.step(.05);
+  const auto player_at = world.spawn_point();
+  // Spawn well inside the 550 aggro radius but far enough to prove the gambler
+  // closes the gap instead of kiting away from the player.
+  const auto gambler = world.spawn_mob_from_catalog(
+      w::Mob::gambler, w::Rarity::common, player_at + core::Vec2{400, 0});
+  const auto start = world.view(gambler);
+  check(start.has_value(), "gambler spawned for the aggro check");
+  if (!start) {
+    return;
+  }
+  const double start_distance = (start->position - player_at).length();
+  bool aggros = false;
+  double closest = start_distance;
+  for (int tick = 0; tick < 250; ++tick) {
+    world.step(.05);
+    const auto view = world.view(gambler);
+    if (!view) {
+      break;
+    }
+    if (view->mob_state & 1) {
+      aggros = true;
+    }
+    closest = std::min(closest, (view->position - player_at).length());
+  }
+  check(aggros, "the gambler aggros onto a nearby player");
+  check(closest < start_distance * 0.7,
+        "the gambler charges toward the player instead of fleeing (closest " +
+            std::to_string(closest) + " vs start " + std::to_string(start_distance) + ")");
+}
 }  // namespace
 
 int main() {
@@ -783,6 +865,8 @@ int main() {
     attack_defend_and_stop();
     held_input_moves_until_release();
     rotation_control_lifecycle();
+    flower_mob_petals_persist();
+    gambler_aggros_and_charges();
   } catch (const std::exception& error) {
     std::cerr << "world test threw: " << error.what() << '\n';
     return 1;

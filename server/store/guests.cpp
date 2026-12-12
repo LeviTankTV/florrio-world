@@ -238,6 +238,13 @@ constexpr char migration_14[] =
     "streak INTEGER NOT NULL DEFAULT 0,"
     "auto_activate INTEGER NOT NULL DEFAULT 1 CHECK(auto_activate IN(0,1)));";
 
+// Star balance: the shop currency. The client reads it from the first ZigZag i64
+// of the profile block, so the value must survive a reconnect.
+constexpr char migration_15[] =
+    "CREATE TABLE stars("
+    "account TEXT PRIMARY KEY REFERENCES profiles(account),"
+    "balance INTEGER NOT NULL DEFAULT 0 CHECK(balance>=0));";
+
 core::TalentSet read_talents(sqlite3* db, const std::string& token) {
   Statement query(db, "SELECT id FROM talents WHERE account=?1 ORDER BY id");
   query.text(db, 1, token);
@@ -365,7 +372,7 @@ Guests::Guests(const std::filesystem::path& path) {
       version.step(db_);
       schema = sqlite3_column_int(version.value, 0);
     }
-    if (schema > 14) {
+    if (schema > 15) {
       throw std::runtime_error("Unsupported guest database schema");
     }
     execute(db_, "PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON;");
@@ -377,7 +384,7 @@ Guests::Guests(const std::filesystem::path& path) {
       version.step(db_);
       schema = sqlite3_column_int(version.value, 0);
     }
-    if (schema > 14) {
+    if (schema > 15) {
       throw std::runtime_error("Unsupported guest database schema");
     }
     if (schema < 1) {
@@ -448,6 +455,11 @@ Guests::Guests(const std::filesystem::path& path) {
       execute(db_, migration_14);
       record_migration(db_, 14, migration_14);
       execute(db_, "PRAGMA user_version=14");
+    }
+    if (schema < 15) {
+      execute(db_, migration_15);
+      record_migration(db_, 15, migration_15);
+      execute(db_, "PRAGMA user_version=15");
     }
     migration.commit();
   } catch (...) {
@@ -1435,6 +1447,34 @@ std::int64_t Guests::experience(const std::string& token) const {
   Statement select(db_, "SELECT experience FROM profiles WHERE account=?1");
   select.text(db_, 1, token);
   return select.step(db_) == SQLITE_ROW ? sqlite3_column_int64(select.value, 0) : 0;
+}
+
+std::int64_t Guests::stars(const std::string& token) const {
+  std::lock_guard lock(mutex_);
+  Statement select(db_, "SELECT balance FROM stars WHERE account=?1");
+  select.text(db_, 1, token);
+  return select.step(db_) == SQLITE_ROW ? sqlite3_column_int64(select.value, 0) : 0;
+}
+
+std::int64_t Guests::add_stars(const std::string& token, std::int64_t delta) {
+  std::lock_guard lock(mutex_);
+  Transaction transaction(db_);
+  Statement upsert(db_,
+                   "INSERT INTO stars(account,balance) VALUES(?1,MAX(?2,0)) "
+                   "ON CONFLICT(account) DO UPDATE SET "
+                   "balance=MAX(stars.balance+?2,0)");
+  upsert.text(db_, 1, token);
+  upsert.integer(db_, 2, delta);
+  upsert.step(db_);
+  Statement version(db_, "UPDATE profiles SET version=version+1 WHERE account=?1");
+  version.text(db_, 1, token);
+  version.step(db_);
+  Statement read(db_, "SELECT balance FROM stars WHERE account=?1");
+  read.text(db_, 1, token);
+  read.step(db_);
+  const auto balance = sqlite3_column_int64(read.value, 0);
+  transaction.commit();
+  return balance;
 }
 
 Guests::BonusState Guests::bonus(const std::string& token) const {

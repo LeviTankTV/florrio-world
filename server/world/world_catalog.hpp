@@ -34,6 +34,12 @@ struct PetalRarityRules {
   std::optional<double> spawn_mana_cost;
   // Numeric tooltip attributes exactly as exported (poison, bounces, ...).
   std::map<std::string, double> attributes;
+  // Array-valued tooltips that do not fit the numeric-only map above. Tomato /
+  // Clay / Domino carry damage_range = [min, max] (their damage scales between
+  // these bounds); Bean carries damage2 = [base, boosted] (boosted applies when
+  // no allied flower is near). Absent for every other petal.
+  std::optional<std::array<double, 2>> damage_range;
+  std::optional<std::array<double, 2>> damage2;
 };
 
 struct PetalDefinition {

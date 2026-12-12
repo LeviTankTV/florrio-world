@@ -2,7 +2,7 @@ import http from 'node:http';
 import net from 'node:net';
 import path from 'node:path';
 import { readFile } from 'node:fs/promises';
-import { appendFileSync, mkdirSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -32,6 +32,10 @@ export async function startWorldHost({
     path: 'web/local.js',
     contentType: 'text/javascript; charset=utf-8',
   });
+  resources.set('/shop-price.js', {
+    path: 'web/shop-price.js',
+    contentType: 'text/javascript; charset=utf-8',
+  });
   resources.set('/admin', {
     path: 'web/admin.html',
     contentType: 'text/html; charset=utf-8',
@@ -48,8 +52,14 @@ export async function startWorldHost({
     return clean === '127.0.0.1' || clean === '::1' || adminIps.includes(clean);
   };
   const adapted = staticOnly ? null : adaptClient();
-  if (process.env.WORLD_CLIENT_WASM) {
-    console.log(`Client wasm override: ${process.env.WORLD_CLIENT_WASM}`);
+  // Local patched client (bonus x7/x12 and the open fourth challenge card).
+  // Used by default so a restart does not fall back to the stock wasm.
+  const localClientWasm = path.join(root, 'data/local/client.unlocked.wasm');
+  const clientWasm = staticOnly
+    ? null
+    : process.env.WORLD_CLIENT_WASM || (existsSync(localClientWasm) ? localClientWasm : null);
+  if (clientWasm) {
+    console.log(`Client wasm override: ${clientWasm}`);
   }
   const networkFixture = transport === undefined ? null : createNetworkFixture(transport);
   const csp =
@@ -156,14 +166,11 @@ export async function startWorldHost({
       return;
     }
     try {
-      // Optional client override for experiments (a patched wasm build).
-      const wasmOverride = process.env.WORLD_CLIENT_WASM;
-      const useOverride =
-        wasmOverride && resource.path.endsWith('client.wasm');
+      const useOverride = clientWasm && resource.path.endsWith('client.wasm');
       let body =
         route === '/client.js' && adapted
           ? Buffer.from(adapted.source)
-          : await readFile(useOverride ? wasmOverride : path.join(root, resource.path));
+          : await readFile(useOverride ? clientWasm : path.join(root, resource.path));
       if (route === '/' && adapted)
         body = Buffer.from(
           body

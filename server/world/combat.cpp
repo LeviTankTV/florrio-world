@@ -1083,6 +1083,8 @@ void WorldInstance::resolve_contacts(double dt) {
     auto* first_profile = &value;
     const bool orbiting_petal = first_profile->kind == EntityKind::petal &&
                                (first_profile->orbit || first_profile->web_flight);
+    const bool mob_petal = first_profile->kind == EntityKind::petal &&
+                           first_profile->petal_owner_entity.valid();
     const bool ground_pollen = first_profile->kind == EntityKind::petal &&
                                !first_profile->orbit && first_profile->petal == Petal::pollen &&
                                first_profile->lifetime > elapsed_;
@@ -1169,7 +1171,15 @@ void WorldInstance::resolve_contacts(double dt) {
       }
 
       bool valid_target{};
-      if (ground_pollen || ground_honey || ground_uranium) {
+      if (mob_petal) {
+        // Flower-mob petals (Gambler, Mecha Flower) strike the player's side —
+        // the flower and its owned units — never the player's petal ring or
+        // other wild mobs.
+        valid_target = second_profile->kind == EntityKind::player ||
+                       (second_profile->owner.valid() &&
+                        (second_profile->kind == EntityKind::mob ||
+                         second_profile->kind == EntityKind::projectile));
+      } else if (ground_pollen || ground_honey || ground_uranium) {
         valid_target = first_profile->hostile
                            ? is_friendly_target_body(*second_profile)
                            : is_hostile_mob_body(*second_profile) ||
@@ -1247,6 +1257,55 @@ void WorldInstance::resolve_contacts(double dt) {
           if (client_rarity(first_profile->rarity) == boost_rarity) count = std::max(0, count - 1);
           damage = attr("triangle_base_damage", first_profile->damage) +
                    attr("triangle_bonus_damage", 0) * count;
+        }
+      }
+      // Tomato carries no flat damage stat. Its damage ramps from the low end
+      // of damage_range to the high end over the first second after it spawns
+      // (wiki: "reaching their maximum size and damage after one second"),
+      // tracked by the owning slot's active_seconds.
+      if (first_profile->petal == Petal::tomato) {
+        if (const auto* rules = definition_for_rarity(Petal::tomato, first_profile->rarity)) {
+          if (rules->damage_range) {
+            double active_seconds = 0;
+            for (const auto& slot : petal_slots_) {
+              if (slot.entity == first->id) {
+                active_seconds = slot.active_seconds;
+                break;
+              }
+            }
+            const double progress =
+                active_seconds < 0.0 ? 0.0 : (active_seconds > 1.0 ? 1.0 : active_seconds);
+            damage = rules->damage_range->at(0) +
+                     (rules->damage_range->at(1) - rules->damage_range->at(0)) * progress;
+          }
+        }
+      }
+      // Bean deals damage2[1] (1.5x) while no other living flower is around its
+      // owner, and damage2[0] otherwise. The wiki gives no ally radius; this
+      // reuses the existing 2000-unit "nearby flowers" range from damage share.
+      if (first_profile->petal == Petal::bean) {
+        if (const auto* rules = definition_for_rarity(Petal::bean, first_profile->rarity)) {
+          if (rules->damage2) {
+            bool alone = true;
+            if (const auto* owner = players_.find_life(source_life)) {
+              const auto* owner_body = store_.find(owner->body);
+              if (owner_body) {
+                for (const auto& [account, other] : players_.records()) {
+                  (void)account;
+                  if (other.phase != sim::PlayerPhase::alive || other.body == owner->body) {
+                    continue;
+                  }
+                  const auto* other_body = store_.find(other.body);
+                  if (other_body &&
+                      (other_body->position - owner_body->position).length() < 2000.0) {
+                    alone = false;
+                    break;
+                  }
+                }
+              }
+            }
+            damage = alone ? rules->damage2->at(1) : rules->damage2->at(0);
+          }
         }
       }
       // Petal-Attraction-2 slot durability supports ten exchanges per contact
@@ -1638,6 +1697,11 @@ void WorldInstance::apply_health_changes() {
       continue;
     }
     if (change.amount < 0 && value->kind == EntityKind::petal) {
+      // Flower-mob petals (Gambler, Mecha Flower) are part of the mob's attack
+      // and cannot be destroyed, exactly as the original never lets the player
+      // break a Mecha Flower's Cogwheels. They also lack Unique rarity rows, so
+      // the generic missing-health guard below would not cover them.
+      if (value->petal_owner_entity.valid()) continue;
       const auto* rules = definition_for_rarity(value->petal, value->rarity);
       // A missing health stat means an indestructible attribute petal, but
       // Privet breaks from any single hit even though it has no health stat.
@@ -1996,7 +2060,7 @@ void WorldInstance::apply_health_changes() {
       std::vector<const PetalSlot*> absorbers;
       for (const auto& slot : petal_slots_) {
         if (slot.owner_life == target->life && petal_enabled(slot) &&
-            (slot.kind == Petal::cotton ||
+            (slot.kind == Petal::cotton || slot.kind == Petal::magic_cotton ||
              (slot.kind == Petal::rubber && change.kind == DamageKind::lightning) ||
              (slot.kind == Petal::lotus && slot.copy_index == 0))) {
           absorbers.push_back(&slot);
@@ -2021,6 +2085,27 @@ void WorldInstance::apply_health_changes() {
           const double negated = std::min(amount, budget->second);
           amount -= negated;
           budget->second -= negated;
+          continue;
+        }
+        if (slot->kind == Petal::magic_cotton) {
+          if (amount <= 0) continue;
+          auto* cotton = profile(slot->entity);
+          if (cotton == nullptr) continue;  // reloading / not on the flower
+          // Magic Cotton spends the flower's mana instead of its own health:
+          // the mana cost equals absorbed / damage_absorption_per_mana. When
+          // mana runs short the flower simply keeps the leftover damage
+          // (community wiki, Cotton/Magic). Ordered left-to-right with Cotton.
+          const auto* rules = definition_for_rarity(slot->kind, slot->rarity);
+          if (rules == nullptr) continue;
+          const auto attr = rules->attributes.find("damage_absorption_per_mana");
+          if (attr == rules->attributes.end() || attr->second <= 0) continue;
+          auto& mana = mana_[target->life];
+          const double absorbed = std::min(amount, mana * attr->second);
+          if (absorbed <= 1e-9) continue;
+          mana -= absorbed / attr->second;
+          amount -= absorbed;
+          record("damage-absorbed", slot->entity, target->life, target->position, absorbed,
+                 "magic_cotton", change.attacker, change.owner, change.attacker_life);
           continue;
         }
         auto* absorber = profile(slot->entity);

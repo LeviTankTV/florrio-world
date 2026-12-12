@@ -197,6 +197,14 @@ inline ReliableRequestBatch parse_client_requests(std::span<const std::uint8_t> 
       }
       case protocol::client_command::bonus_activate:  // Bonus panel button, no payload.
         break;
+      case protocol::client_command::shop_purchase:  // Shop tab: petal type, a rarity byte when
+                                                    // the type is non-zero, then the slot's third
+                                                    // value (observed 03 04 00 for Rock, Rare).
+        if (reader.varuint()) {
+          (void)reader.u8();
+        }
+        (void)reader.varuint();
+        break;
       case protocol::client_command::chat:  // f2046 chat submission: message, numeric selector,
                                             // target.
         (void)reader.cstring();

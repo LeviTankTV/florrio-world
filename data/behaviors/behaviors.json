@@ -2113,10 +2113,7 @@
         "Cogwheel reach and rotation interval in game units/seconds",
         "exact armor reduction formula"
       ],
-      "mechanics": {
-        "cogwheelRadius": 95.0,
-        "cogwheelInterval": 0.7
-      }
+      "mechanics": {}
     },
     "wasp_mecha": {
       "aggro": "aggressive",

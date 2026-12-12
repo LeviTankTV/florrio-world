@@ -1,4 +1,4 @@
-#include "world/world_instance.hpp"
+﻿#include "world/world_instance.hpp"
 
 #include "world/combat_math.hpp"
 #include "world/rarity_radius.hpp"
@@ -1858,6 +1858,7 @@ void WorldInstance::step(double dt) {
     }
   }
   update_mobs(dt);
+  update_flower_mob_petals(dt);
   lap(step_profile_.mobs_ms);
   update_projectiles(dt);
   update_ground_petals(dt);
@@ -1923,6 +1924,7 @@ std::optional<WorldEntityView> WorldInstance::view(core::EntityId id) const {
                          value->mob,
                          value->rarity,
                          value->owner_life,
+                         value->petal_owner_entity,
                          value->radius,
                          player && player->attack,
                          player && player->defend,
@@ -2157,7 +2159,13 @@ core::EntityId WorldInstance::spawn_mob_with_radius(Mob kind, Rarity rarity, cor
                                 std::string(mob_sid(kind)));
   }
   const auto& rules = *row_ptr;
-  const double health = rules.health.value_or(1.0);
+  double health = rules.health.value_or(1.0);
+  // Balance nerf: Super+ mobs (Super/Eternal/Unique) spawn with 1/7.5 of the
+  // catalog HP — the raw figures for these rarities are overtuned. This
+  // replaces the catalog value at spawn instead of editing generated data.
+  if (rarity >= Rarity::super) {
+    health /= 7.5;
+  }
   const auto entity = spawn_mob(kind, position, radius, health);
   if (index) {
     index->insert(entity.slot, core::aabb_around(position, radius));
@@ -2237,7 +2245,78 @@ core::EntityId WorldInstance::spawn_mob_with_radius(Mob kind, Rarity rarity, cor
       }
     }
   }
+  if (kind == Mob::gambler || kind == Mob::mecha_flower) {
+    spawn_flower_mob_petals(entity);
+  }
   return entity;
+}
+void WorldInstance::spawn_flower_mob_petals(core::EntityId mob) {
+  auto* mob_profile = profile(mob);
+  const auto* mob_body = store_.find(mob);
+  if (!mob_profile || !mob_body || !mob_body->alive) {
+    return;
+  }
+  // Wiki ring: five petals at Common, one more per rarity step, capped at ten
+  // (Mythic and above). Gambler cycles Card/Chip/Dice/Domino/Clover; the Mecha
+  // Flower's ring is all Cogwheels. Petal rarity mirrors the mob's.
+  const int count = std::min(10, 5 + static_cast<int>(client_rarity(mob_profile->rarity)));
+  const bool gambler = mob_profile->mob == Mob::gambler;
+  static const std::array<Petal, 5> gambler_ring{Petal::card, Petal::chip, Petal::dice,
+                                                 Petal::domino, Petal::clover};
+  // The ring orbits just outside the body. The body grows with rarity, so the
+  // orbit radius scales with it and the petals stay clear of the body.
+  const double orbit_radius = mob_profile->radius + 45.0;
+  for (int i = 0; i < count; ++i) {
+    const Petal kind =
+        gambler ? gambler_ring[static_cast<std::size_t>(i) % gambler_ring.size()] : Petal::cog;
+    const auto& definition = petal_definition(kind);
+    const auto* rules = definition_for_rarity(kind, mob_profile->rarity);
+    const double health = rules ? rules->health.value_or(1.0) : 1.0;
+    const double damage = rules ? rules->damage.value_or(0.0) : 0.0;
+    const double angle =
+        mob_profile->orbit_phase + 6.283185307179586 * static_cast<double>(i) /
+        static_cast<double>(count);
+    const core::Vec2 position{mob_body->position.x + std::cos(angle) * orbit_radius,
+                              mob_body->position.y + std::sin(angle) * orbit_radius};
+    const auto entity = spawn_entity(EntityKind::petal, definition.name, position,
+                                     definition.simulation_radius, health, {}, {});
+    auto& value = profiles_.at(entity);
+    value.petal = kind;
+    value.rarity = mob_profile->rarity;
+    value.damage = damage;
+    value.orbit = true;
+    value.orbit_radius = orbit_radius;
+    value.orbit_phase = angle;
+    value.petal_owner_entity = mob;
+    value.previous_position = position;
+    flower_mob_petals_.push_back(entity);
+  }
+}
+void WorldInstance::update_flower_mob_petals(double dt) {
+  for (auto it = flower_mob_petals_.begin(); it != flower_mob_petals_.end();) {
+    const auto petal = *it;
+    auto* petal_profile = profile(petal);
+    auto* petal_body = store_.find(petal);
+    if (!petal_body || !petal_body->alive || !petal_profile || petal_profile->health <= 0) {
+      it = flower_mob_petals_.erase(it);
+      continue;
+    }
+    const auto* owner_body = store_.find(petal_profile->petal_owner_entity);
+    if (!owner_body || !owner_body->alive) {
+      // The owner mob died or despawned; its petal ring leaves with it.
+      erase_entity(petal);
+      it = flower_mob_petals_.erase(it);
+      continue;
+    }
+    petal_profile->previous_position = petal_body->position;
+    petal_profile->orbit_phase = std::fmod(
+        petal_profile->orbit_phase + combat_rules_.orbit_speed * dt, 6.283185307179586);
+    petal_body->position =
+        owner_body->position +
+        core::Vec2{std::cos(petal_profile->orbit_phase), std::sin(petal_profile->orbit_phase)} *
+            petal_profile->orbit_radius;
+    ++it;
+  }
 }
 core::EntityId WorldInstance::spawn_petal(core::LifeId owner_life, Petal kind, core::Vec2 position,
                                           double radius, double health, double orbit_radius,

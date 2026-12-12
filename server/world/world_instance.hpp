@@ -161,6 +161,10 @@ struct EntityProfile {
   core::Vec2 projectile_offset;
   // Leech segments keep their own collision bodies while sharing head health/status.
   core::EntityId health_owner;
+  // Flower-mob petals (Gambler, Mecha Flower) point at their owning mob so the
+  // orbit centre, contact damage allegiance and the client's petal_owner link all
+  // follow the mob. Player petals leave this invalid and are owned via owner_life.
+  core::EntityId petal_owner_entity;
   core::Vec2 projectile_heading;
   double projectile_age{};
   double projectile_curve_amplitude{};
@@ -303,6 +307,8 @@ struct WorldEntityView {
   Mob mob{Mob::none};
   Rarity rarity{Rarity::common};
   core::LifeId owner_life;
+  // Flower-mob petals point at their owning mob; player petals leave it invalid.
+  core::EntityId petal_owner_entity;
   double collision_radius{25};
   bool attack{};
   bool defend{};
@@ -618,6 +624,12 @@ class WorldInstance {
   core::EntityId spawn_petal_from_catalog(core::LifeId owner_life, Petal kind, Rarity rarity,
                                           core::Vec2 position, double orbit_radius,
                                           double orbit_phase);
+  // Flower-mobs (Gambler, Mecha Flower) carry a ring of real petal entities that
+  // orbit their owner and hit the player's side. Spawned when the mob spawns,
+  // orbited/cleaned in update_flower_mob_petals, linked to the mob via
+  // EntityProfile::petal_owner_entity.
+  void spawn_flower_mob_petals(core::EntityId mob);
+  void update_flower_mob_petals(double dt);
   core::EntityId spawn_drop(Petal kind, Rarity rarity, core::Vec2 position,
                             core::LifeId owner = {}, core::AccountId drop_owner = {});
   bool erase_entity(core::EntityId entity);
@@ -858,6 +870,8 @@ class WorldInstance {
   std::map<core::LifeId, PlayerStats> stats_;
   std::map<core::LifeId, double> mana_;
   std::vector<PetalSlot> petal_slots_;
+  // Petal entities owned by flower-mobs (Gambler, Mecha Flower), in spawn order.
+  std::vector<core::EntityId> flower_mob_petals_;
   std::map<core::AccountId, Loadout> loadouts_, pending_loadouts_;
   std::map<core::AccountId, core::Vec2> join_spawn_hints_;
   std::map<core::AccountId, TalentSet> talents_, pending_talents_;

@@ -1367,6 +1367,10 @@ void WorldInstance::update_mobs(double dt) {
     const bool rarity_allows_aggro =
         !value.aggro_min_rarity ||
         client_rarity(mob.rarity) >= client_rarity(*value.aggro_min_rarity);
+    // The Gambler attacks any entity it sees, including other wild mobs and
+    // other Gamblers (wiki). Ordinary aggressive mobs only lock onto players
+    // and summoned targets, so this flower-mob would otherwise ignore them.
+    const bool attacks_other_mobs = mob.mob == Mob::gambler;
     const bool friendly = mob.owner.valid() || value.aggro == MobAggro::ally;
     const bool can_aggro = rarity_allows_aggro && value.aggro != MobAggro::npc &&
                            value.aggro != MobAggro::object && !friendly;
@@ -1419,7 +1423,7 @@ void WorldInstance::update_mobs(double dt) {
                          (friendly ? hostile_target(*target_profile)
                                    : target_profile->kind == EntityKind::player ||
                                          (target_profile->kind == EntityKind::mob &&
-                                          target_profile->owner.valid()) ||
+                                          (target_profile->owner.valid() || attacks_other_mobs)) ||
                                          honey_target(brain.target, *target_profile));
       if (!valid) {
         target = nullptr;
@@ -1494,7 +1498,8 @@ void WorldInstance::update_mobs(double dt) {
         }
       }
     }
-    if (!target && can_aggro && (!players_.records().empty() || !summoned_targets.empty()) &&
+    if (!target && can_aggro && (attacks_other_mobs || !players_.records().empty() ||
+        !summoned_targets.empty()) &&
         (value.aggro == MobAggro::aggressive || brain.aggro ||
          (value.mechanics.contains("sightAggroMinRarity") &&
           client_rarity(mob.rarity) >= value.mechanic("sightAggroMinRarity")) ||
@@ -1530,6 +1535,18 @@ void WorldInstance::update_mobs(double dt) {
       }
       for (const auto other : summoned_targets) {
         consider(other);
+      }
+      // The Gambler also locks onto other wild mobs it can see (wiki: attacks
+      // any entity, including other mobs and other Gamblers).
+      if (attacks_other_mobs) {
+        store_.for_each([&](const sim::Body& other) {
+          if (other.id != entity) {
+            const auto* other_profile = profile(other.id);
+            if (other_profile && other_profile->kind == EntityKind::mob) {
+              consider(other.id);
+            }
+          }
+        });
       }
     } else if (!target && friendly) {
       double best = aggro_radius();
@@ -2046,13 +2063,31 @@ void WorldInstance::update_mobs(double dt) {
           // radius alone otherwise makes it retreat beyond its own sight.
           standoff = std::min(standoff, shot_range / 1.15);
         }
+        // Flower mobs (Gambler, Mecha Flower) attack with orbiting petals, so
+        // they must close to petal-sweep range and circle there. The generic
+        // standoff scales with body radius (4x it), which parks a larger body
+        // far beyond its petals' reach; combined with the retreat band below it
+        // read as fleeing the player instead of attacking.
+        const bool petal_sweeper = mob.mob == Mob::gambler || mob.mob == Mob::mecha_flower;
+        if (petal_sweeper) {
+          standoff = mob.radius + value.mechanic("petalSweepStandoff", 60);
+        }
         brain.phase += value.mechanic("strafeDirection", 1) * dt;
         if (distance > standoff * 1.15) {
           move(direction, 1.0);
-        } else if (distance < standoff * 0.85) {
+        } else if (distance < standoff * 0.85 && !petal_sweeper) {
           move(direction * -1, value.mechanic("retreatSpeedScale", 0.9));
         } else {
           move(tangent, value.mechanic("strafeSpeedScale", 0.8));
+        }
+        // The mantis hovers stationary inside the firing band (its strafe and
+        // retreat speed scales are 0), so advance_motion never runs and
+        // body->facing would stay stuck on the last travel direction. Face the
+        // aggro target — the player it is shooting at — on every tick, matching
+        // how hornet/wasp track their target.
+        if (mob.mob == Mob::mantis && target_body != nullptr) {
+          body->facing = core::normalized_or(target_body->position - body->position,
+                                             body->facing, 1e-9);
         }
         break;
       }
