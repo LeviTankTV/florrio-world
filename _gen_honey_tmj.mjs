@@ -41,7 +41,7 @@ for (let cy = 0; cy < GRID; cy++) {
   for (let cx = 0; cx < GRID; cx++) {
     const x0 = cx * SEC + 2;
     const y0 = cy * SEC + 2;
-    carve(x0, y0, ROOM, ROOM, rnd() < 0.3);
+    carve(x0, y0, ROOM, ROOM, false); // all wax floor — no honey tiles
     if (cx < GRID - 1) { // door to the field on the right (2 wall cols, 3 tall)
       const dx = x0 + ROOM;
       for (let y = y0 + 3; y <= y0 + 5; y++) { open[y * W + dx] = 1; open[y * W + dx + 1] = 1; }
