@@ -580,6 +580,7 @@
         <label>биом</label>
         <select id="btBiome">
           <option value="garden">Garden</option>
+          <option value="honey_garden">Honey Garden</option>
           <option value="ocean">Ocean</option>
           <option value="desert">Desert</option>
           <option value="jungle">Jungle</option>

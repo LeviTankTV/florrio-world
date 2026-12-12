@@ -338251,14 +338251,14 @@
   },
   {
    "bounds": {
-    "maxX": 20736,
-    "maxY": 3000,
-    "minX": 20736,
-    "minY": 3000
+    "maxX": 32749,
+    "maxY": 1355,
+    "minX": 32749,
+    "minY": 1355
    },
    "center": [
-    20736.0,
-    3000.0
+    32749.0,
+    1355.0
    ],
    "height": 0,
    "id": "garden/4/900",
@@ -338269,8 +338269,8 @@
    "objectId": 900,
    "points": [
     [
-     20736,
-     3000
+     32749,
+     1355
     ]
    ],
    "properties": [
@@ -338296,8 +338296,8 @@
     "type": "warp",
     "visible": true,
     "width": 0,
-    "x": 20736,
-    "y": 3000
+    "x": 32749,
+    "y": 1355
    },
    "shape": {
     "kind": "point",
@@ -338312,19 +338312,19 @@
    "visible": true,
    "warpPoint": "from_honey_garden",
    "width": 0,
-   "x": 20736,
-   "y": 3000
+   "x": 32749,
+   "y": 1355
   },
   {
    "bounds": {
-    "maxX": 20736,
-    "maxY": 3064,
-    "minX": 20736,
-    "minY": 3064
+    "maxX": 32749,
+    "maxY": 1451,
+    "minX": 32749,
+    "minY": 1451
    },
    "center": [
-    20736.0,
-    3064.0
+    32749.0,
+    1451.0
    ],
    "height": 0,
    "id": "garden/4/901",
@@ -338335,8 +338335,8 @@
    "objectId": 901,
    "points": [
     [
-     20736,
-     3064
+     32749,
+     1451
     ]
    ],
    "properties": [],
@@ -338351,15 +338351,15 @@
     "type": "warp_destination",
     "visible": true,
     "width": 0,
-    "x": 20736,
-    "y": 3064
+    "x": 32749,
+    "y": 1451
    },
    "shape": {
     "kind": "point",
     "points": [
      [
-      20736,
-      3064
+      32749,
+      1451
      ]
     ]
    },
@@ -338367,8 +338367,8 @@
    "visible": true,
    "warpPoint": null,
    "width": 0,
-   "x": 20736,
-   "y": 3064
+   "x": 32749,
+   "y": 1451
   }
  ]
 }
