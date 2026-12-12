@@ -123,8 +123,9 @@
   const HUD = {
     W: 88,
     H: 8,
-    NAME_FONT: '700 13px Game, sans-serif',
-    RARITY_FONT: '700 12px Game, sans-serif',
+    NAME_SIZE: 13,
+    RARITY_SIZE: 12,
+    FAMILY: 'Game, sans-serif',
     NAME_STROKE: 2.0,
     RARITY_STROKE: 1.8,
     BAR_STROKE: 1.2,
@@ -160,10 +161,14 @@
 
     if (!hudMeasureCtx) hudMeasureCtx = document.createElement('canvas').getContext('2d');
     const meas = hudMeasureCtx;
+    // Fonts scale with zoom (`s`) so text tracks the mob sprite size — exactly
+    // like the original. Otherwise small text stays huge when camera pulls back.
+    const nameFont = '700 ' + (HUD.NAME_SIZE * s) + 'px ' + HUD.FAMILY;
+    const rarFont = '700 ' + (HUD.RARITY_SIZE * s) + 'px ' + HUD.FAMILY;
     meas.setTransform(1, 0, 0, 1, 0, 0);
-    meas.font = HUD.NAME_FONT;
+    meas.font = nameFont;
     const nameW = meas.measureText(name).width;
-    meas.font = HUD.RARITY_FONT;
+    meas.font = rarFont;
     const rarW = meas.measureText(rarLabel).width;
 
     // Content box in HUD-local space (mob bottom-center = (0,0)).
@@ -183,7 +188,7 @@
     c.textBaseline = 'top';
 
     // Name — centered on local x=0, just under the sprite's bottom edge.
-    c.font = HUD.NAME_FONT;
+    c.font = nameFont;
     c.lineWidth = HUD.NAME_STROKE * s;
     c.strokeStyle = '#181818';
     c.fillStyle = '#FFFFFF';
@@ -192,7 +197,7 @@
     c.fillText(name, offX, gapSprite);
 
     // Rarity — right edge pinned to the bar's right edge (local x = bw/2).
-    c.font = HUD.RARITY_FONT;
+    c.font = rarFont;
     c.lineWidth = HUD.RARITY_STROKE * s;
     c.strokeStyle = '#1B1B1B';
     c.fillStyle = rarColor;
