@@ -71,13 +71,13 @@ for (let y = 0; y < H; y++) {
   }
 }
 
-function layer(name, cells) {
+function layer(name, cells, id) {
   const raw = Buffer.alloc(W * H * 4);
   for (let i = 0; i < W * H; i++) raw.writeUIntLE(cells[i], i * 4, 4);
   const gz = gzipSync(raw);
   return {
     compression: 'gzip', encoding: 'base64', data: gz.toString('base64'),
-    height: H, id: 0, name, opacity: 1, type: 'tilelayer', visible: true, width: W, x: 0, y: 0,
+    height: H, id, name, opacity: 1, type: 'tilelayer', visible: true, width: W, x: 0, y: 0,
   };
 }
 
@@ -102,7 +102,7 @@ const objs = [
     polygon: [{ x: 0, y: 0 }, { x: 18 * 512, y: 0 }, { x: 18 * 512, y: 14 * 512 }, { x: 0, y: 14 * 512 }],
     properties: [
       { name: 'density', type: 'string', value: '1.4' },
-      { name: 'difficulty', type: '0' },
+      { name: 'difficulty', type: 'string', value: '0' },
       { name: 'mobs', type: 'string', value: 'bee:59;hornet:43;bumble_bee:8;spider:30' } ] },
   { height: 0, id: 112, name: '', rotation: 0, type: 'spawn_mobs', visible: true, width: 0,
     x: 6 * 512, y: 26 * 512,
@@ -115,7 +115,7 @@ const objs = [
 const tmj = {
   class: 'map', compressionlevel: -1, height: H, infinite: false,
   layers: [
-    layer('ground', ground), layer('wall', wall),
+    layer('ground', ground, 1), layer('wall', wall, 2),
     { draworder: 'topdown', height: H * 512, id: 50, name: 'objects', opacity: 1, type: 'objectgroup',
       visible: true, width: W * 512, x: 0, y: 0, objects: objs },
   ],

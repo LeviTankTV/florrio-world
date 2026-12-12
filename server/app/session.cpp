@@ -509,6 +509,12 @@ void append_map_portals(LogicalSession& state, std::vector<Bytes>& records) {
     if (warp.kind != "warp" || warp.map.empty()) {
       continue;
     }
+    // The Honey Garden biome is not in the frozen client's embedded map table;
+    // advertising its portal to the client aborts the renderer. The transfer
+    // still works on contact, the portal marker is drawn by our own layer.
+    if (warp.map == "honey_garden") {
+      continue;
+    }
     try {
       (void)wire::map_resource_kind(warp.map);
     } catch (const std::invalid_argument&) {

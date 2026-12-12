@@ -1,7 +1,7 @@
 {
   "schema": "world.map-package/1",
   "packageId": "garden",
-  "version": "2026.12.07-w2g2",
+  "version": "2026.12.07-w2g2-honey1",
   "status": "compiled",
   "source": {
     "path": "reference/c9b02d71/embedded/maps/garden.tmj",
@@ -10,8 +10,8 @@
   },
   "compiled": {
     "path": "garden.compiled.json",
-    "sha256": "29396c5ea3e7465aab07000a5751c81f07a7c213e39aac68501e2d4d26018193",
-    "bytes": 602602,
+    "sha256": "bbf28437938bc7a394bffcd6606bdf4f0f4cdfc44aa33b71e97df846d8057522",
+    "bytes": 3689712,
     "polygons": 3345
   },
   "note": "Garden TMJ and tileset compiled into collision/spawn/checkpoint/warp data. The host never reads reference/ at runtime."

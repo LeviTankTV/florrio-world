@@ -196,6 +196,11 @@ inline std::uint16_t map_resource_kind(std::string_view name) {
   if (name == "ant_hole5") {
     return 12;
   }
+  // Honey Garden biome: an unused client kind whose embedded map slot was
+  // replaced in-place by honey_garden.tmj (tools/maps/patch_honey_wasm.mjs).
+  if (name == "honey_garden") {
+    return 5;
+  }
   throw std::invalid_argument("Map resource is not enabled in this release");
 }
 
