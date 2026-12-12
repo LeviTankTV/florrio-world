@@ -137,11 +137,10 @@
   };
 
   // ── Offscreen text cache for the HUD name + rarity labels ─────────────────
-  // The small outlined glyphs are pre-rendered once into a high-resolution
-  // offscreen canvas (HUD_CACHE_R× CSS px) and reused via drawImage, so
-  // they stay crisp and aren't re-rasterized every frame. Rebuilt only when the
-  // text content or the scale changes.
-  const HUD_CACHE_R = 3;
+  // The small outlined glyphs are pre-rendered once into an offscreen canvas at
+  // the main canvas's device resolution (curDpr×) and reused via a 1:1 drawImage,
+  // so they stay crisp (no resample softening) and aren't re-rasterized every
+  // frame. Rebuilt only when the text content, scale, or device scale changes.
   const hudTextCaches = new Map();
   let hudMeasureCtx = null;
 
@@ -150,7 +149,10 @@
     const hit = hudTextCaches.get(key);
     if (hit) return hit;
 
-    const R = HUD_CACHE_R;
+    // Render the cache at the SAME resolution as the main canvas (curDpr =
+    // dpr×supersample), so drawImage is 1:1 (no resample). A fixed 3× cache
+    // would be downscaled to devScale, softening thin strokes when zoomed out.
+    const R = curDpr;
     const bw = HUD.W * s;
     const bh = HUD.H * s;
     const nameH = HUD.NAME_LINE_H * s;
