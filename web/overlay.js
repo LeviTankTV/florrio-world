@@ -481,10 +481,10 @@
     requestAnimationFrame(frame);
     try {
       const dpr = window.devicePixelRatio || 1;
-      // Render at least 2x and let the browser downscale (supersampling). This
-      // makes small text/thin strokes look smooth — like the game's SDF font —
-      // instead of pixelated. curDpr = total device scale, used for snapping.
-      const devScale = Math.max(dpr, 2);
+      // Render at least 3x and let the browser downscale (supersampling). This
+      // makes small text/thin strokes look smooth — closer to the game's SDF
+      // font — instead of pixelated/soft. curDpr = total device scale for snap.
+      const devScale = Math.max(dpr, 3);
       curDpr = devScale;
       const cw = canvas.clientWidth || window.innerWidth;
       const ch = canvas.clientHeight || window.innerHeight;
