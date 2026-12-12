@@ -338282,7 +338282,7 @@
     {
      "name": "warp_point",
      "type": "string",
-     "value": "from_honey_garden"
+     "value": "from_garden"
     }
    ],
    "raw": {
@@ -338310,7 +338310,7 @@
    },
    "type": "warp",
    "visible": true,
-   "warpPoint": "from_honey_garden",
+   "warpPoint": "from_garden",
    "width": 0,
    "x": 32749,
    "y": 1355

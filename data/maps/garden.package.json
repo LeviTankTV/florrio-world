@@ -10,8 +10,8 @@
   },
   "compiled": {
     "path": "garden.compiled.json",
-    "sha256": "b9e13caf15d9528476c2c51b8e4d7fdd612d5fb5d865c77ac24d880444f1d0e2",
-    "bytes": 3689712,
+    "sha256": "d4decb44ba81e161919065f6c1d1d1acd642493cf11afb34791a695efa88b1d4",
+    "bytes": 3689700,
     "polygons": 3345
   },
   "note": "Garden TMJ and tileset compiled into collision/spawn/checkpoint/warp data. The host never reads reference/ at runtime."
