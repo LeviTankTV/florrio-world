@@ -16740,7 +16740,7 @@
    "enabled": true,
    "mapId": "garden",
    "routeGroup": "map-0",
-   "sha256": "d4decb44ba81e161919065f6c1d1d1acd642493cf11afb34791a695efa88b1d4",
+   "sha256": "457d578663199c692bc37c2c394e055eb26ff18e667a8efff3baf73abcf62005",
    "source": "reference/52618cae/embedded/maps/garden.tmj",
    "sourceSha256": "798fd4992eb4b2889904cc51da754e9f7c573966803e0142c882fa4f9d163184",
    "status": {

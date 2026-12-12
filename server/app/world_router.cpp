@@ -5,7 +5,9 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
+#include <map>
 #include <fstream>
 #include <iostream>
 #include <random>
@@ -1066,6 +1068,20 @@ void WorldRouter::step(double dt) {
         if (warp.kind == "warp" && !warp.map.empty() && warp.contains(body->position)) {
           entered = &warp;
           break;
+        }
+      }
+      {
+        static std::map<core::AccountId, double> last_log;
+        const double now = instance->elapsed();
+        auto& prev = last_log[account];
+        if (now - prev >= 1.0) {
+          prev = now;
+          std::fprintf(stderr,
+                       "[warpdbg] acct=%llu map=%s pos=(%.0f,%.0f) entered=%s armed=%d ingress=%d\n",
+                       (unsigned long long)account.value(), instance->map().map_id().c_str(),
+                       body->position.x, body->position.y,
+                       entered ? entered->name.c_str() : "-",
+                       (int)warp_armed_[account], (int)warp_ingress_.count(account));
         }
       }
       if (!entered) {
