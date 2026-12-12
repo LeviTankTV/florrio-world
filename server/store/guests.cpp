@@ -850,7 +850,17 @@ std::vector<std::uint32_t> Guests::sync_achievements(const std::string& token) {
     }
   }
   if (newly.empty()) return {};
-  save_achievements(token, evaluated);
+  // Achievements are monotonic: once completed they stay completed even if the
+  // underlying stat no longer satisfies the condition. Official changelog
+  // 2024-05-11: "once you've completed an achievement, it'll be kept completed
+  // even if its requirements change." Merge into the stored blob instead of
+  // overwriting with the fresh evaluation, so a stat that later resets (e.g.
+  // death_count cleared by a new checkpoint) cannot un-complete an earned one.
+  std::vector<std::uint8_t> merged = current;
+  for (std::size_t i = 0; i < evaluated.size() && i < merged.size(); ++i) {
+    if (evaluated[i] == ach::kCompleted) merged[i] = ach::kCompleted;
+  }
+  save_achievements(token, merged);
   {
     // Bump the profile version so Session::append_profile_update re-sends the
     // refreshed profile; that is what lets the client draw the unlock popup.

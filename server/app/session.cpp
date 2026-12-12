@@ -170,6 +170,29 @@ wire::GuestProfile stored_profile(store::Guests& guests, const LogicalSession& s
   result.bonus_streak = static_cast<std::uint32_t>(std::max(bonus.streak, 0));
   // Decode harness: an operator can append raw tag bytes from a hex file to
   // test client sections (shop, challenges) without a rebuild.
+  // Decode harness: WORLD_PROGRESS_TEST=<hex file> replaces the 142-byte
+  // progress block, so the fields the client reads from it can be probed.
+  if (const char* path = std::getenv("WORLD_PROGRESS_TEST"); path != nullptr) {
+    std::ifstream file(path, std::ios::binary);
+    if (file) {
+      std::string text((std::istreambuf_iterator<char>(file)),
+                       std::istreambuf_iterator<char>());
+      int high = -1;
+      std::size_t index = 0;
+      for (const char c : text) {
+        int value = -1;
+        if (c >= '0' && c <= '9') value = c - '0';
+        else if (c >= 'a' && c <= 'f') value = c - 'a' + 10;
+        else if (c >= 'A' && c <= 'F') value = c - 'A' + 10;
+        if (value < 0) { high = -1; continue; }
+        if (high < 0) { high = value; continue; }
+        if (index < result.progress.size()) {
+          result.progress[index++] = static_cast<std::uint8_t>(high * 16 + value);
+        }
+        high = -1;
+      }
+    }
+  }
   if (const char* path = std::getenv("WORLD_PROFILE_EXTRA"); path != nullptr) {
     std::ifstream file(path, std::ios::binary);
     if (file) {
