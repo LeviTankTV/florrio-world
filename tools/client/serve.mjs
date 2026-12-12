@@ -333,7 +333,9 @@ export async function startWorldHost({
                 resolve();
               }
             } catch {
-              /* incomplete line */
+              // Not JSON: a plain diagnostic line from the native host — echo it
+              // so operator logs survive the sidecar.
+              process.stdout.write(line + '\n');
             }
           }
         });

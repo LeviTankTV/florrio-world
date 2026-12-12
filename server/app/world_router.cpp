@@ -781,6 +781,10 @@ TransferOperation WorldRouter::transfer(core::AccountId account, core::Connectio
   TransferOperation result{key,     source->map().map_id(), destination, destination_point, "",
                            account, expected_life};
   const auto reject = [&](std::string reason) {
+    std::printf("[warpxfer] account=%llu dest=%s point=%s reason=%s\n",
+                (unsigned long long)account.value(), destination.c_str(),
+                destination_point.c_str(), reason.c_str());
+    std::fflush(stdout);
     result.phase = TransferPhase::rejected;
     result.reason = std::move(reason);
     operations_.emplace(identity, result);
@@ -853,10 +857,18 @@ TransferOperation WorldRouter::transfer(core::AccountId account, core::Connectio
     }
     result.phase = TransferPhase::rolled_back;
     result.reason = "destination-refused";
+    std::printf("[warpxfer] account=%llu dest=%s point=%s reason=destination-refused\n",
+                (unsigned long long)account.value(), destination.c_str(),
+                destination_point.c_str());
+    std::fflush(stdout);
     operations_.emplace(identity, result);
     return result;
   }
   result.phase = TransferPhase::active;
+  std::printf("[warpxfer] account=%llu dest=%s point=%s COMMITTED\n",
+              (unsigned long long)account.value(), destination.c_str(),
+              destination_point.c_str());
+  std::fflush(stdout);
   owners_[account] = target;
   warp_armed_[account] = false;
   result.destination_life = target->players().find_account(account)->life;
