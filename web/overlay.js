@@ -91,15 +91,16 @@
   // Rarity tiers: [masculine, feminine, color]. The adjective agrees with the
   // mob's grammatical gender, exactly like the game («Пчела»→«Необычная»,
   // «Муравей-Рабочий»→«Обычный»).
+  // Rarity colors taken from the real game (i18n base.txt: Colors/<tier>).
   const RARITY = [
-    ['Обычный', 'Обычная', '#6FE83A'],
-    ['Необычный', 'Необычная', '#FFD129'],
-    ['Редкий', 'Редкая', '#FFA726'],
-    ['Эпический', 'Эпическая', '#FF7043'],
-    ['Легендарный', 'Легендарная', '#EF5350'],
-    ['Мифический', 'Мифическая', '#EC407A'],
-    ['Ультра', 'Ультра', '#AB47BC'],
-    ['Супер', 'Супер', '#7E57C2'],
+    ['Обычный', 'Обычная', '#7EEF6D'],
+    ['Необычный', 'Необычная', '#FFE65D'],
+    ['Редкий', 'Редкая', '#4d52e3'],
+    ['Эпический', 'Эпическая', '#861FDE'],
+    ['Легендарный', 'Легендарная', '#DE1F1F'],
+    ['Мифический', 'Мифическая', '#1fdbde'],
+    ['Ультра', 'Ультра', '#ff2b75'],
+    ['Супер', 'Супер', '#2bffa3'],
   ];
   // Rounded capsule path (pill): radius = h/2 gives fully round ends.
   function capsule(x, y, w, h, r) {
