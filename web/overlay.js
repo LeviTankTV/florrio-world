@@ -211,12 +211,10 @@
   //   the bar's right edge). Text comes from the crisp offscreen cache; the HP
   //   fill is dynamic. Drawn before the sprite, so the mob renders on top.
   function drawHud(p, R, scale, hud) {
-    // HUD is a FIXED screen size: only the anchor follows the mob (zoom),
-    // all element sizes stay constant regardless of view distance.
-    const s = 1;
+    const s = scale || 1;
     const snap = (v) => Math.round(v * curDpr) / curDpr;
     const px = snap(p.x);
-    const baseY = snap(p.y + R * (scale || 1));
+    const baseY = snap(p.y + R * s);
 
     const bw = snap(HUD.W * s);
     const bh = snap(HUD.H * s);
