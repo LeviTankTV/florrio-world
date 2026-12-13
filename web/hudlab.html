@@ -1,0 +1,855 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>HUD Lab — крутилки моб-хидов</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0; display: flex; overflow: hidden;
+    font: 13px/1.45 "Segoe UI", system-ui, sans-serif;
+    background: #14161c; color: #dfe3ea;
+  }
+
+  /* ── Control panel ─────────────────────────────────────────────── */
+  #panel {
+    width: 350px; min-width: 350px; height: 100%;
+    overflow-y: auto; padding: 14px 14px 60px;
+    background: #191a1f; border-right: 1px solid #262b36;
+  }
+  #panel::-webkit-scrollbar { width: 9px; }
+  #panel::-webkit-scrollbar-thumb { background: #2e3442; border-radius: 4px; }
+  #panel h1 { font-size: 17px; margin: 2px 0 2px; letter-spacing: .3px; }
+  #panel .sub { color: #7f8798; font-size: 12px; margin-bottom: 14px; }
+
+  fieldset {
+    border: 1px solid #262b36; border-left-width: 4px; border-radius: 9px;
+    margin: 0 0 12px; padding: 9px 12px 10px; background: #1a1e27;
+  }
+  fieldset.g-name  { border-left-color: #e8ecf4; }
+  fieldset.g-hp    { border-left-color: #7dd843; }
+  fieldset.g-rar   { border-left-color: #b06bff; }
+  fieldset.g-gap   { border-left-color: #ffb347; }
+  fieldset.g-scene { border-left-color: #4dc3ff; }
+  legend {
+    color: #aeb6d0; font-weight: 600; font-size: 12px;
+    padding: 0 7px; letter-spacing: .4px;
+  }
+
+  .row { display: flex; align-items: center; gap: 9px; margin: 8px 0; }
+  .row label { flex: 0 0 128px; color: #b6bdcc; font-size: 12px; }
+  .row input[type=range] { flex: 1; accent-color: #7dd843; height: 22px; }
+  .row output {
+    flex: 0 0 54px; text-align: right; color: #fff; font-size: 12px;
+    font-variant-numeric: tabular-nums; background: #12141a;
+    border: 1px solid #262b36; border-radius: 6px; padding: 3px 6px;
+  }
+  select, input[type=text] {
+    background: #121622; color: #fff; border: 1px solid #2c3850;
+    border-radius: 7px; padding: 6px 9px; font: inherit; font-size: 12px; width: 100%;
+  }
+  .check { display: flex; gap: 8px; align-items: center; margin: 8px 0; font-size: 12px; }
+  .check input { accent-color: #7dd843; width: 15px; height: 16px; }
+
+  .btns { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+  button {
+    background: #232a33; color: #e6eaf2; border: 1px solid #333c4e;
+    border-radius: 8px; padding: 8px 12px; font: inherit; font-size: 12px; cursor: pointer;
+  }
+  button:hover { background: #2c3345; }
+  button.primary { background: #2f5d17; border-color: #47822a; }
+  button.primary:hover { background: #38731d; }
+
+  /* ── Viewport ──────────────────────────────────────────────────── */
+  #view { flex: 1; position: relative; }
+  #cv { width: 100%; height: 100%; display: block; }
+  #toast {
+    position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%);
+    background: #000d; color: #9fff6a; padding: 9px 18px; border-radius: 9px;
+    font-size: 13px; opacity: 0; pointer-events: none; transition: opacity .25s;
+    border: 1px solid #2c4a1a;
+  }
+</style>
+</head>
+<body>
+
+<div id="panel">
+  <h1>HUD Lab</h1>
+  <div class="sub">Копия рендера из <b>overlay.js</b>. Крути блоки — в конце жми «Скопировать URL».</div>
+
+  <fieldset class="g-scene">
+    <legend>СЦЕНА (как в игре)</legend>
+    <div class="row"><label>Зум камеры</label>
+      <input type="range" id="zoom" min="0.3" max="3" step="0.01" value="1">
+      <output id="zoomOut">1.00</output></div>
+    <div class="row"><label>HP моба</label>
+      <input type="range" id="hpIn" min="0" max="1" step="0.01" value="0.72">
+      <output id="hpOut">72%</output></div>
+    <div class="row"><label>HP-trail</label>
+      <input type="range" id="trailIn" min="0" max="1" step="0.01" value="0.72">
+      <output id="trailOut">72%</output></div>
+    <div class="row"><label>Фон</label>
+      <select id="bgSel">
+        <option value="sots" selected>Жёлтые соты</option>
+        <option value="dark">Тёмный</option>
+        <option value="gray">Серый</option>
+      </select></div>
+    <div class="row"><label>Шрифт</label>
+      <input type="text" id="fontIn" value="Game, sans-serif"></div>
+    <div class="row"><label>Своё имя</label>
+      <input type="text" id="customName" placeholder="пусто = имя моба"></div>
+    <div class="row"><label>Своя редкость</label>
+      <input type="text" id="customRar" placeholder="пусто = редкость моба" style="flex:1">
+      <input type="color" id="customRarColor" value="#FFE65D" title="Цвет своей редкости"
+        style="flex:0 0 36px;width:36px;height:30px;padding:1px;border:1px solid #2c3850;border-radius:6px;background:#121622"></div>
+    <div class="btns" style="margin-top:6px">
+      <button id="presetLong">Тест: длинное имя</button>
+      <button id="presetLongRar">Тест: длинная редкость</button>
+      <button id="presetClear">Очистить</button>
+    </div>
+    <div class="check"><input type="checkbox" id="showMobs" checked><label for="showMobs">Ряд «Мобы» (5 типов)</label></div>
+    <div class="check"><input type="checkbox" id="showRar" checked><label for="showRar">Ряд «Редкости» (все 8)</label></div>
+  </fieldset>
+
+  <fieldset class="g-name">
+    <legend>ТЕКСТ ИМЕНИ</legend>
+    <div class="row" data-k="NAME_SIZE"><label>Кегль</label>
+      <input type="range" min="3" max="24" step="0.1"><output></output></div>
+    <div class="row" data-k="NAME_STROKE"><label>Обводка</label>
+      <input type="range" min="0" max="5" step="0.05"><output></output></div>
+    <div class="row" data-k="NAME_LINE_H"><label>Высота строки</label>
+      <input type="range" min="3" max="24" step="0.1"><output></output></div>
+  </fieldset>
+
+  <fieldset class="g-hp">
+    <legend>ПОЛОСА HP</legend>
+    <div class="row" data-k="W"><label>Ширина (мин)</label>
+      <input type="range" min="10" max="160" step="1"><output></output></div>
+    <div class="row" data-k="H"><label>Высота (толщина)</label>
+      <input type="range" min="1" max="16" step="0.1"><output></output></div>
+    <div class="row" data-k="BAR_STROKE"><label>Обводка</label>
+      <input type="range" min="0" max="3" step="0.01"><output></output></div>
+  </fieldset>
+
+  <fieldset class="g-rar">
+    <legend>РЕДКОСТЬ</legend>
+    <div class="row" data-k="RARITY_SIZE"><label>Кегль</label>
+      <input type="range" min="3" max="24" step="0.1"><output></output></div>
+    <div class="row" data-k="RARITY_STROKE"><label>Обводка</label>
+      <input type="range" min="0" max="5" step="0.05"><output></output></div>
+    <div class="row" data-k="RARITY_LINE_H"><label>Высота строки</label>
+      <input type="range" min="3" max="24" step="0.1"><output></output></div>
+  </fieldset>
+
+  <fieldset class="g-gap">
+    <legend>ЗАЗОРЫ</legend>
+    <div class="row" data-k="GAP_SPRITE_TO_NAME"><label>Спрайт → имя</label>
+      <input type="range" min="0" max="15" step="0.1"><output></output></div>
+    <div class="row" data-k="GAP_NAME_TO_HP"><label>Имя → бар</label>
+      <input type="range" min="0" max="12" step="0.1"><output></output></div>
+    <div class="row" data-k="GAP_HP_TO_RARITY"><label>Бар → редкость</label>
+      <input type="range" min="0" max="12" step="0.1"><output></output></div>
+  </fieldset>
+
+  <fieldset class="g-scene">
+    <legend>ДЕЙСТВИЯ</legend>
+    <div class="btn">
+      <button class="primary" id="copyUrl">Скопировать URL оверлея</button>
+      <button id="saveUrl">Сохранить в URL страницы</button>
+      <button id="resetBtn">Сброс дефолтов</button>
+    </div>
+    <div class="check"><input type="checkbox" id="dbgChk" checked>
+      <label for="dbgChk">Показывать цифры на канвасе</label></div>
+  </fieldset>
+</div>
+
+<div id="view"><canvas id="cv"></div>
+<div id="toast"></div>
+
+<script>
+'use strict';
+// ═══════════════════════════════════════════════════════════════════════════
+// HUD Lab — standalone replica of the overlay.js mob HUD (dynamic bar width,
+// direct per-frame text, three-layer HP fill, device-pixel-snapped contour).
+// Tune everything with the knobs, then copy the ?hud...= URL for the live game.
+// ═══════════════════════════════════════════════════════════════════════════
+
+const params = new URLSearchParams(location.search);
+const $ = (id) => document.getElementById(id);
+const canvas = $('cv');
+const ctx = canvas.getContext('2d');
+const curDpr = 3;                       // matches overlay default ss=3
+
+// ── HUD defaults: EXACT copy of overlay.js ──────────────────────────────────
+const DEFAULTS = {
+  W: 50, H: 6,
+  NAME_SIZE: 10, NAME_STROKE: 1.4, NAME_LINE_H: 11,
+  RARITY_SIZE: 8.5, RARITY_STROKE: 1.2, RARITY_LINE_H: 9.5,
+  GAP_SPRITE_TO_NAME: 3.5, GAP_NAME_TO_HP: 4, GAP_HP_TO_RARITY: 3.5,
+};
+const HUD = Object.assign({}, DEFAULTS);
+
+// Same short URL knobs as overlay.js (so a copied URL round-trips here too).
+const KNOBS = {
+  W: 'hudw', H: 'hudh', NAME_SIZE: 'hudname', RARITY_SIZE: 'hudrar',
+  NAME_STROKE: 'hudns', RARITY_STROKE: 'hudrs', BAR_STROKE: 'hudbs',
+  GAP_SPRITE_TO_NAME: 'hudg1', GAP_NAME_TO_HP: 'hudg2', GAP_HP_TO_RARITY: 'hudg3',
+  NAME_LINE_H: 'hudnl', RARITY_LINE_H: 'hudrl',
+};
+for (const k in KNOBS) {
+  const v = parseFloat(params.get(KNOBS[k]));
+  if (Number.isFinite(v) && v >= 0) HUD[k] = v;
+}
+
+// ── Rarity table: identical to overlay.js ───────────────────────────────────
+const RARITY = [
+  ['Обычный', 'Обычная', '#7EEF6D'],
+  ['Необычный', 'Необычная', '#FFE65D'],
+  ['Редкий', 'Редкая', '#4d52e3'],
+  ['Эпический', 'Эпическая', '#861FDE'],
+  ['Легендарный', 'Легендарная', '#DE1F1F'],
+  ['Мифический', 'Мифическая', '#1fdbde'],
+  ['Ультра', 'Ультра', '#ff2b75'],
+  ['Супер', 'Супер', '#2bffa3'],
+];
+const rarityAt = (r, gender) => {
+  const row = RARITY[Math.max(0, Math.min(RARITY.length - 1, r | 0))];
+  return [gender === 'f' ? row[1] : row[0], row[2]];
+};
+
+// ── Mob roster (radii from overlay.js MOB_RADIUS) ───────────────────────────
+const MOB_TYPES = [
+  { key: 'worker', name: 'Worker Bee',     r: 22, gender: 'm', art: {} },
+  { key: 'baby',   name: 'Baby Bee',       r: 16, gender: 'f', art: { bigHead: true } },
+  { key: 'soldier',name: 'Soldier Bee',    r: 26, gender: 'm', art: { stinger: true, brow: true } },
+  { key: 'lady',   name: 'Божья Коровка', r: 30, gender: 'f', art: { blush: true, slim: true } },
+  { key: 'queen',  name: 'Королева',       r: 44, gender: 'f', art: { crown: true, stinger: true, regal: true } },
+  { key: 'egg',    name: 'Bee Egg',        r: 20, gender: 'm', art: {} },
+];
+
+let zoom = 1, hpFrac = 0.72, trailFrac = 0.72;
+
+// ── Canvas helpers ──────────────────────────────────────────────────────────
+function capsule(x, y, w, h, r) {
+  ctx.beginPath();
+  if (ctx.roundRect) { ctx.roundRect(x, y, w, h, r); return; }
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+function drawBackground(w, h) {
+  const mode = $('bgSel').value;
+  if (mode === 'sots') {
+    const g = ctx.createLinearGradient(0, 0, 0, h);
+    g.addColorStop(0, '#F7C948'); g.addColorStop(1, '#E8A825');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = 'rgba(150,95,10,0.26)'; ctx.lineWidth = 2;
+    const r = 30, hw = Math.sqrt(3) * r;
+    for (let row = 0; row * 1.5 * r < h + r; row++) {
+      for (let c = -1; c * hw < w + hw; c++) {
+        const cx = c * hw + (row % 2 ? hw / 2 : 0);
+        const cy = row * 1.5 * r;
+        ctx.beginPath();
+        for (let i = 0; i < 6; i++) {
+          const a = Math.PI / 6 + i * Math.PI / 3;
+          const hx = cx + r * Math.cos(a), cy2 = cy + r * Math.sin(a);
+          if (i) ctx.lineTo(hx, cy2); else ctx.moveTo(hx, cy);
+        }
+        ctx.closePath(); ctx.stroke();
+      }
+    }
+  } else if (mode === 'gray') {
+    const g = ctx.createLinearGradient(0, 0, 0, h);
+    g.addColorStop(0, '#9aa5b0'); g.addColorStop(1, '#6f7d88');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+  } else {
+    const g = ctx.createLinearGradient(0, 0, 0, h);
+    g.addColorStop(0, '#252a38'); g.addColorStop(1, '#191d28');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+  }
+}
+
+// ── Vector bee art (verbatim copy of overlay.js BEE_ART / drawWing / drawBee) —
+//    fallback used when the PNG rig isn't reachable (e.g. opened via file://).
+const BEE_ART = {
+  worker:  {},
+  baby:    { bigHead: true },
+  soldier: { stinger: true, brow: true },
+  lady:    { lashes: true, blush: true, slim: true },
+  queen:   { crown: true, stinger: true, regal: true },
+};
+
+function drawWing(cx, cy, len, wid, angle) {
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(angle);
+  const g = ctx.createLinearGradient(0, 0, len, 0);
+  g.addColorStop(0, 'rgba(215,238,255,0.65)');
+  g.addColorStop(1, 'rgba(255,255,255,0.30)');
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.ellipse(len * 0.5, 0, len * 0.5, wid * 0.5, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(190,220,245,0.6)';
+  ctx.lineWidth = Math.max(1, len * 0.03);
+  ctx.stroke();
+  ctx.restore();
+}
+
+// Polished game-style bee facing +x, origin at body centre.
+function drawBee(x, y, size, angle, art, flap) {
+  art = art || {};
+  const S = size;
+  const slim = art.slim ? 0.85 : 1;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(angle);
+
+  // soft ground shadow
+  ctx.save();
+  ctx.globalAlpha = 0.16;
+  ctx.fillStyle = '#000';
+  ctx.beginPath();
+  ctx.ellipse(0, S * 0.30, S * 0.40, S * 0.11, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  const bodyTop = art.regal ? '#FFB63C' : '#FFD24A';
+  const bodyMid = art.regal ? '#FF9E2E' : '#FFC933';
+  const bodyBot = art.regal ? '#E07E18' : '#E8A020';
+  const stripe = art.regal ? '#3A2410' : '#241F1A';
+
+  // --- wings (behind body), flapping ---
+  const wA = -0.55 + flap * 0.35;
+  drawWing(S * 0.02, -S * 0.10, S * 0.52, S * 0.24, wA);
+  drawWing(S * 0.02, -S * 0.06, S * 0.44, S * 0.19, wA + 0.28);
+
+  // --- abdomen (rear) ---
+  const arx = S * 0.30, ary = S * 0.24 * slim;
+  const abx = -S * 0.16;
+  const ag = ctx.createLinearGradient(abx, -ary, abx, ary);
+  ag.addColorStop(0, bodyTop);
+  ag.addColorStop(0.5, bodyMid);
+  ag.addColorStop(1, bodyBot);
+  ctx.fillStyle = ag;
+  ctx.beginPath();
+  ctx.ellipse(abx, 0, arx, ary, 0, 0, Math.PI * 2);
+  ctx.fill();
+  // stripes clipped to the abdomen
+  ctx.save();
+  ctx.beginPath();
+  ctx.ellipse(abx, 0, arx, ary, 0, 0, Math.PI * 2);
+  ctx.clip();
+  ctx.fillStyle = stripe;
+  for (let i = 0; i < 3; i++) {
+    const sx = abx - arx * 0.55 + i * arx * 0.55;
+    ctx.beginPath();
+    ctx.ellipse(sx, 0, arx * 0.14, ary * 1.15, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+  ctx.strokeStyle = 'rgba(70,45,10,0.45)';
+  ctx.lineWidth = S * 0.02;
+  ctx.beginPath();
+  ctx.ellipse(abx, 0, arx, ary, 0, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // --- stinger ---
+  if (art.stinger) {
+    ctx.fillStyle = stripe;
+    ctx.beginPath();
+    ctx.moveTo(abx - arx * 0.95, -S * 0.04);
+    ctx.lineTo(abx - arx - S * 0.14, 0);
+    ctx.lineTo(abx - arx * 0.95, S * 0.04);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // --- thorax (fuzzy middle) ---
+  const thx = S * 0.20, thr = S * 0.17;
+  const tg = ctx.createRadialGradient(thx - thr * 0.3, -thr * 0.3, thr * 0.2, thx, 0, thr);
+  tg.addColorStop(0, '#FFDD7A');
+  tg.addColorStop(1, '#E8A82E');
+  ctx.fillStyle = tg;
+  ctx.beginPath();
+  ctx.ellipse(thx, 0, thr, thr * 0.92, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // --- head ---
+  const hr = S * (art.bigHead ? 0.20 : 0.16);
+  const hx = S * 0.34;
+  const hg = ctx.createRadialGradient(hx - hr * 0.3, -hr * 0.3, hr * 0.2, hx, 0, hr);
+  hg.addColorStop(0, '#FFDD7A');
+  hg.addColorStop(1, '#E8A82E');
+  ctx.fillStyle = hg;
+  ctx.beginPath();
+  ctx.ellipse(hx, 0, hr, hr * 0.95, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // antenna
+  ctx.strokeStyle = stripe;
+  ctx.lineWidth = S * 0.025;
+  ctx.beginPath();
+  ctx.moveTo(hx + hr * 0.2, -hr * 0.7);
+  ctx.quadraticCurveTo(hx + hr * 0.7, -hr * 1.3, hx + hr * 0.9, -hr * 1.1);
+  ctx.stroke();
+  ctx.fillStyle = stripe;
+  ctx.beginPath();
+  ctx.arc(hx + hr * 0.9, -hr * 1.1, S * 0.03, 0, Math.PI * 2);
+  ctx.fill();
+
+  // eye
+  ctx.fillStyle = '#FFFFFF';
+  ctx.beginPath();
+  ctx.ellipse(hx + hr * 0.35, -hr * 0.15, hr * 0.28, hr * 0.38, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#101010';
+  ctx.beginPath();
+  ctx.ellipse(hx + hr * 0.40, -hr * 0.15, hr * 0.15, hr * 0.22, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,0.9)';
+  ctx.beginPath();
+  ctx.arc(hx + hr * 0.30, -hr * 0.28, hr * 0.06, 0, Math.PI * 2);
+  ctx.fill();
+
+  if (art.brow) {
+    ctx.strokeStyle = stripe;
+    ctx.lineWidth = S * 0.035;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(hx + hr * 0.05, -hr * 0.55);
+    ctx.lineTo(hx + hr * 0.65, -hr * 0.30);
+    ctx.stroke();
+  }
+  if (art.lashes) {
+    ctx.strokeStyle = stripe;
+    ctx.lineWidth = S * 0.02;
+    ctx.lineCap = 'round';
+    for (let i = 0; i < 3; i++) {
+      ctx.beginPath();
+      ctx.moveTo(hx + hr * 0.45 + i * hr * 0.10, -hr * 0.45);
+      ctx.lineTo(hx + hr * 0.55 + i * hr * 0.10, -hr * 0.60);
+      ctx.stroke();
+    }
+  }
+  if (art.blush) {
+    ctx.save();
+    ctx.globalAlpha = 0.5;
+    ctx.fillStyle = '#FF8FB0';
+    ctx.beginPath();
+    ctx.ellipse(hx + hr * 0.10, hr * 0.35, hr * 0.20, hr * 0.12, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+  if (art.crown) {
+    const crx = hx, cry = -hr * 1.0;
+    const cw = hr * 1.1, chh = hr * 0.65;
+    ctx.fillStyle = '#FFD24A';
+    ctx.strokeStyle = '#B8791E';
+    ctx.lineWidth = S * 0.015;
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(crx - cw / 2, cry);
+    ctx.lineTo(crx - cw / 2, cry - chh);
+    ctx.lineTo(crx - cw / 4, cry - chh * 0.4);
+    ctx.lineTo(crx, cry - chh * 1.3);
+    ctx.lineTo(crx + cw / 4, cry - chh * 0.4);
+    ctx.lineTo(crx + cw / 2, cry - chh);
+    ctx.lineTo(crx + cw / 2, cry);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#E5433D';
+    ctx.beginPath();
+    ctx.arc(crx, cry - chh * 0.45, S * 0.03, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+// ── PNG rig (the REAL game sprites): load + draw, same logic as overlay.js ──
+let RIG = null;
+const RIG_IMGS = new Map();
+let rigStatus = 'загрузка…';
+
+async function loadRig() {
+  try {
+    const res = await fetch('art/honey-garden/rig.json');
+    if (!res.ok) throw new Error('rig.json ' + res.status);
+    RIG = await res.json();
+    const files = new Set();
+    for (const mob of Object.values(RIG)) for (const p of mob.parts) files.add(p.file);
+    await Promise.all([...files].map((f) => new Promise((done) => {
+      const img = new Image();
+      img.onload = img.onerror = () => done();
+      img.src = 'art/honey-garden/' + f;
+      RIG_IMGS.set(f, img);
+    })));
+    rigStatus = 'PNG rig';
+  } catch (e) {
+    rigStatus = 'вектор (риг недоступен)';
+  }
+  draw();
+}
+
+// One rig part (verbatim overlay.js drawPart logic).
+function drawPart(part, cx, cy, s, flfutter) {
+  const img = RIG_IMGS.get(part.file);
+  if (!img || !img.complete || !img.naturalWidth) return;
+  ctx.save();
+  ctx.translate(cx + part.x * s, cy + part.y * s);
+  if (part.pivot) {
+    ctx.translate(part.pivot[0] * s, part.pivot[1] * s);
+    ctx.rotate(flfutter);
+    ctx.translate(-part.pivot[0] * s, -part.pivot[1] * s);
+  }
+  ctx.drawImage(img, 0, 0, part.w * s, part.h * s);
+  ctx.restore();
+}
+
+// Draw a mob from the real PNG rig; returns false when the rig/mob is missing
+// so the caller can fall back to the vector bee. rScreen = on-screen radius.
+function drawRigMob(key, cx, cy, rScreen) {
+  const mob = RIG && RIG[key];
+  if (!mob) return false;
+  const s = (2 * rScreen) / (mob.bodyHeight || 438);
+  for (const part of mob.parts) drawPart(part, cx, cy, s, 0);
+  return true;
+}
+
+// ── drawHud: replica of overlay.js drawHud ──────────────────────────────────
+let dbg = null;
+function drawHud(p, rScreen, s, hud) {
+  const snap = (v) => Math.round(v * curDpr) / curDpr;
+  const px = snap(p.x);
+  const baseY = snap(p.y + rScreen * 1.25);          // HUD_SPRITE_LIFT
+
+  // Custom label override (from the "Своя редкость" field) wins over the tier
+  // table; the color picker supplies its color when set.
+  const rar = hud.rarOverride ? [hud.rarOverride, hud.rarColor || '#FFE65D']
+                              : rarityAt(hud.rarity, hud.gender);
+  const nameFont = '700 ' + (HUD.NAME_SIZE * s) + 'px ' + hud.family;
+  const rarFont  = '700 ' + (HUD.RARITY_SIZE * s) + 'px ' + hud.family;
+  ctx.font = nameFont;
+  const nameW = ctx.measureText(hud.name).width;
+  ctx.font = rarFont;
+  const rarW = ctx.measureText(rar[0]).width;
+  const bw = snap(Math.max(HUD.W * s, nameW, rarW)); // bar spans the text
+  const bh = snap(HUD.H * s);
+  const rad = bh * 0.45;
+  dbg = { s, nameFont: HUD.NAME_SIZE * s, nameStroke: HUD.NAME_STROKE * s,
+          rarFont: HUD.RARITY_SIZE * s, rarStroke: HUD.RARITY_STROKE * s,
+          bw, bh };
+
+  ctx.save();
+  ctx.globalAlpha = 1;
+  ctx.shadowBlur = 0; ctx.shadowOffsetX = 0; ctx.shadowOffsetY = 0;
+  if ('filter' in ctx) ctx.filter = 'none';
+  ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+
+  const barLeft = px - bw / 2;
+  const barRight = px + bw / 2;
+  const nameY = baseY + HUD.GAP_SPRITE_TO_NAME * s;
+  const rarY = baseY
+    + (HUD.GAP_SPRITE_TO_NAME + HUD.NAME_LINE_H + HUD.GAP_NAME_TO_HP) * s
+    + bh + HUD.GAP_HP_TO_RARITY * s;
+
+  ctx.textBaseline = 'top';
+  ctx.font = nameFont;
+  ctx.lineWidth = HUD.NAME_STROKE * s;
+  ctx.strokeStyle = '#181818';
+  ctx.fillStyle = '#FFFFFF';
+  ctx.textAlign = 'left';
+  ctx.strokeText(hud.name, barLeft, nameY);
+  ctx.fillText(hud.name, barLeft, nameY);
+
+  ctx.font = rarFont;
+  ctx.lineWidth = HUD.RARITY_STROKE * s;
+  ctx.strokeStyle = '#1B1B1B';
+  ctx.fillStyle = rar[1];
+  ctx.textAlign = 'right';
+  ctx.strokeText(rar[0], barRight, rarY);
+  ctx.fillText(rar[0], barRight, rarY);
+
+  // HP bar: dark underlay, damage trail, 3-layer clipped fill, olive contour.
+  const bx = snap(px - bw / 2);
+  const by = snap(baseY + (HUD.GAP_SPRITE_TO_NAME + HUD.NAME_LINE_H + HUD.GAP_NAME_TO_HP) * s);
+  const maxHp = 100;
+  const frac = Math.max(0, Math.min(1, hud.hp / maxHp));
+  const tFrac = Math.max(0, Math.min(1, hud.trail / maxHp));
+
+  ctx.fillStyle = 'rgba(20, 20, 20, 0.85)';
+  capsule(bx, by, bw, bh, rad);
+  ctx.fill();
+
+  if (tFrac > frac + 0.002) {
+    ctx.fillStyle = 'rgba(255, 244, 240, 0.9)';
+    const tw = Math.max(bh, bw * tFrac);
+    capsule(bx, by, tw, bh, rad);
+    ctx.fill();
+  }
+
+  if (frac > 0) {
+    const fillW = Math.max(Math.min(bh, bw), bw * frac);
+    ctx.save();
+    ctx.translate(bx, by);
+    capsule(0, 0, fillW, bh, rad);
+    ctx.clip();
+    ctx.fillStyle = '#759c30';
+    ctx.fillRect(0, 0, fillW, bh * 0.2);
+    ctx.fillStyle = '#75dd34';
+    ctx.fillRect(0, bh * 0.2, fillW, bh * 0.6);
+    ctx.fillStyle = '#79ae31';
+    ctx.fillRect(0, bh * 0.8, fillW, bh * 0.2);
+    ctx.restore();
+  }
+
+  ctx.lineWidth = Math.max(1, Math.round(HUD.BAR_STROKE * s * curDpr)) / curDpr;
+  ctx.strokeStyle = '#7f682f';
+  capsule(bx, by, bw, bh, rad);
+  ctx.stroke();
+
+  ctx.restore();
+}
+
+// ── Scene ───────────────────────────────────────────────────────────────────
+function hudBlockHeight(s) {
+  return (HUD.GAP_SPRITE_TO_NAME + HUD.NAME_LINE_H + HUD.GAP_NAME_TO_HP) * s
+    + HUD.H * s + HUD.GAP_HP_TO_RARITY * s + HUD.RARITY_LINE_H * s;
+}
+
+function drawScene() {
+  const w = canvas.clientWidth || window.innerWidth;
+  const h = canvas.clientHeight || window.innerHeight;
+  const family = ($('fontIn').value.trim() || 'sans-serif');
+
+  drawBackground(w, h);
+
+  // Custom text overrides: empty field = use the mob's own name/rarity.
+  const cn = $('customName').value.trim();
+  const cr = $('customRar').value.trim();
+  const crc = $('customRarColor').value;
+  const ov = { rarOverride: cr || null, rarColor: crc };
+
+  const sections = [];
+  if ($('showMobs').checked) {
+    sections.push({
+      title: 'МОБЫ (6 типов)',
+      mobs: MOB_TYPES.map((m, i) => ({
+        key: m.key, name: cn || m.name, r: m.r, gender: m.gender || 'm',
+        art: m.art, rarity: i % 8, ...ov,
+      })),
+    });
+  }
+  if ($('showRar').checked) {
+    const mobs = [];
+    for (let i = 0; i < 8; i++) {
+      mobs.push({
+        key: 'worker', name: cn || 'Пчела', r: 22, gender: i % 2 ? 'f' : 'm',
+        art: {}, rarity: i, ...ov,
+      });
+    }
+    sections.push({ title: 'РЕДКОСТИ (8)', mobs });
+  }
+
+  let yCursor = 30;
+  for (const sec of sections) {
+    ctx.save();
+    ctx.font = '700 13px monospace';
+    ctx.fillStyle = 'rgba(0,0,0,0.55)';
+    const tw2 = ctx.measureText(sec.title).width;
+    ctx.fillRect(10, yCursor - 14, tw2 + 14, 20);
+    ctx.fillStyle = '#ffe9a8';
+    ctx.fillText(sec.title, 17, yCursor);
+    ctx.restore();
+    yCursor += 12;
+
+    const n = sec.mobs.length;
+    const cols = Math.min(n, Math.max(1, Math.floor(w / 180)));
+    const rows = Math.ceil(n / cols);
+    const cellW = w / cols;
+
+    let maxS = 0.6;
+    for (const m of sec.mobs) {
+      const s = Math.max(0.6, Math.min(3.5, (m.r * zoom) / 20));
+      if (s > maxS) maxS = s;
+    }
+    const rowH = maxS * 60 + hudBlockHeight(maxS) + 30;
+
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const idx = r * cols + c;
+        if (idx >= sec.mobs.length) continue;
+        const m = sec.mobs[idx];
+        const cx = cellW * (c + 0.5);
+        const cy = yCursor + rowH * 0.30 + m.r * zoom * 0.4;
+        const rScreen = m.r * zoom;
+        const s = Math.max(0.6, Math.min(3.5, rScreen / 20));
+        // Real PNG rig when loaded (same sprites as the game), vector bee
+        // otherwise (file:// open without a server).
+        if (!drawRigMob(m.key, cx, cy, m.r * zoom)) {
+          drawBee(cx, cy, 2 * m.r * zoom, 0, BEE_ART[m.key] || m.art || {}, 0.35);
+        }
+        drawHud({ x: cx, y: cy }, rScreen, s, {
+          name: m.name, rarity: m.rarity, gender: m.gender,
+          hp: hpFrac * 100, trail: trailFrac * 100, family,
+        });
+      }
+    }
+    yCursor += rowH + 8;
+  }
+
+  // Debug readout (top-right)
+  if ($('dbgChk').checked && dbg) {
+    const lines = [
+      'zoom=' + zoom.toFixed(2) + '  devScale=' + curDpr,
+      's=' + dbg.s.toFixed(2) + '  bar=' + dbg.bw.toFixed(0) + '×' + dbg.bh.toFixed(1) + ' CSS',
+      'name=' + dbg.nameFont.toFixed(1) + 'px (' + (dbg.nameFont * curDpr).toFixed(0) +
+        ' буфер)  stroke=' + dbg.nameStroke.toFixed(2),
+      'rar=' + dbg.rarFont.toFixed(1) + 'px  stroke=' + dbg.rarStroke.toFixed(2),
+      'sprite: ' + rigStatus,
+    ];
+    ctx.save();
+    ctx.font = '12px monospace';
+    let mw = 0;
+    for (const l of lines) mw = Math.max(mw, ctx.measureText(l).width);
+    const bw2 = mw + 18, bh2 = lines.length * 17 + 12;
+    ctx.fillStyle = 'rgba(0,0,0,0.66)';
+    ctx.fillRect(w - bw2 - 10, 10, bw2, bh2);
+    ctx.fillStyle = '#8dff5a';
+    for (let i = 0; i < lines.length; i++) ctx.fillText(lines[i], w - bw2, 28 + i * 17);
+    ctx.restore();
+  }
+}
+
+function draw() {
+  ctx.setTransform(curDpr, 0, 0, curDpr, 0, 0);
+  ctx.clearRect(0, 0, canvas.clientWidth, canvas.clientHeight);
+  // Smooth scaling for the rig PNGs (they are downscaled/upscaled to the
+  // mob's on-screen size, same as the overlay does).
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  drawScene();
+}
+
+function resize() {
+  const w = canvas.clientWidth || window.innerWidth;
+  const h = canvas.clientHeight || window.innerHeight;
+  canvas.width = Math.round(w * curDpr);
+  canvas.height = Math.round(h * curDpr);
+  draw();
+}
+
+// ── Controls ────────────────────────────────────────────────────────────────
+// Sliders bound to HUD keys
+document.querySelectorAll('.row[data-k]').forEach((row) => {
+  const k = row.dataset.k;
+  const input = row.querySelector('input');
+  const out = row.querySelector('output');
+  input.value = HUD[k];
+  out.textContent = (+HUD[k]).toFixed(2);
+  input.addEventListener('input', () => {
+    HUD[k] = parseFloat(input.value);
+    out.textContent = HUD[k].toFixed(2);
+    draw();
+  });
+});
+
+function bindRange(id, outId, fmt, setter) {
+  const el = $(id), out = $(outId);
+  const upd = () => { setter(parseFloat(el.value)); out.textContent = fmt(parseFloat(el.value)); draw(); };
+  el.addEventListener('input', upd);
+  out.textContent = fmt(parseFloat(el.value));
+}
+bindRange('zoom', 'zoomOut', (v) => v.toFixed(2), (v) => { zoom = v; });
+bindRange('hpIn', 'hpOut', (v) => Math.round(v * 100) + '%', (v) => { hpFrac = v; });
+bindRange('trailIn', 'trailOut', (v) => Math.round(v * 100) + '%', (v) => { trailFrac = v; });
+
+['bgSel', 'fontIn', 'showMobs', 'showRar', 'customName', 'customRar', 'customRarColor'].forEach((id) => {
+  $(id).addEventListener('input', draw);
+  $(id).addEventListener('change', draw);
+});
+
+// Quick edge-case presets: long name / long rarity label stress the bar-width
+// and text-fit math (the bar must always span the widest of name/rarity).
+$('presetLong').addEventListener('click', () => {
+  $('customName').value = 'Длинное название моба-гиганта';
+  draw();
+});
+$('presetLongRar').addEventListener('click', () => {
+  $('customRar').value = 'Легендарная (супер-редкая)';
+  draw();
+});
+$('presetClear').addEventListener('click', () => {
+  $('customName').value = '';
+  $('customRar').value = '';
+  draw();
+});
+
+function knobsParams() {
+  const p = new URLSearchParams();
+  for (const k in KNOBS) {
+    if (Math.abs(HUD[k] - DEFAULTS[k]) > 1e-9) p.set(KNOBS[k], String(HUD[k]));
+  }
+  return p;
+}
+
+let toastTimer = 0;
+function toast(txt) {
+  const t = $('toast');
+  t.textContent = txt;
+  t.style.opacity = '1';
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { t.style.opacity = '0'; }, 1800);
+}
+
+function copyText(txt) {
+  const done = () => toast('Скопировано в буфер!');
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(txt).then(done, () => fallback());
+  } else fallback();
+  function fallback() {
+    const ta = document.createElement('textarea');
+    ta.value = txt;
+    document.body.appendChild(ta);
+    ta.select();
+    try { document.execCommand('copy'); done(); } catch (e) { toast('Не скопировалось'); }
+    ta.remove();
+  }
+}
+
+$('copyUrl').addEventListener('click', () => {
+  const url = 'http://127.0.0.1:8081/?' + knobsParams().toString();
+  copyText(url);
+});
+$('saveUrl').addEventListener('click', () => {
+  const p = knobsParams();
+  const qs = p.toString();
+  history.replaceState(null, '', location.pathname + (qs ? '?' + qs : ''));
+  toast('Параметры записаны в URL страницы');
+});
+$('resetBtn').addEventListener('click', () => {
+  Object.assign(HUD, DEFAULTS);
+  document.querySelectorAll('.row[data-k]').forEach((row) => {
+    const k = row.dataset.k;
+    row.querySelector('input').value = HUD[k];
+    row.querySelector('output').textContent = HUD[k].toFixed(2);
+  });
+  draw();
+  toast('Дефолты восстановлены');
+});
+
+window.addEventListener('resize', resize);
+resize();
+loadRig();   // async: swaps vector bees for the real PNG rig when reachable
+</script>
+</body>
+</html>
+</body>
+</html>

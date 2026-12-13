@@ -130,113 +130,84 @@
   // uniform across mobs (independent of mob size or name length) so all mobs
   // render from the same "engine". Scaled by `scale` at draw time.
   const HUD = {
-    W: 88,
-    H: 8,
-    NAME_SIZE: 13,
-    RARITY_SIZE: 12,
+    W: 68,
+    H: 5.5,
+    NAME_SIZE: 9.5,
+    RARITY_SIZE: 8.5,
     FAMILY: 'Game, sans-serif',
-    NAME_STROKE: 2.0,
-    RARITY_STROKE: 1.8,
-    BAR_STROKE: 1.2,
-    GAP_SPRITE_TO_NAME: 6,
-    GAP_NAME_TO_HP: 3,
-    GAP_HP_TO_RARITY: 2,
-    NAME_LINE_H: 13,
-    RARITY_LINE_H: 11,
+    NAME_STROKE: 1.7,
+    RARITY_STROKE: 1.5,
+    BAR_STROKE: 0.55,
+    GAP_SPRITE_TO_NAME: 3,
+    GAP_NAME_TO_HP: 2,
+    GAP_HP_TO_RARITY: 1.5,
+    NAME_LINE_H: 9,
+    RARITY_LINE_H: 8,
   };
 
-  // ── Offscreen text cache for the HUD name + rarity labels ─────────────────
-  // The small outlined glyphs are pre-rendered once into an offscreen canvas at
-  // the main canvas's device resolution (curDpr×) and reused via a 1:1 drawImage,
-  // so they stay crisp (no resample softening) and aren't re-rasterized every
-  // frame. Rebuilt only when the text content, scale, or device scale changes.
-  const hudTextCaches = new Map();
-  let hudBarGrad = null;          // cached vertical HP-bar gradient (fixed height)
-  let hudBarGradH = 0;
-  let hudMeasureCtx = null;
-
-  function getHudTextCache(name, rarLabel, rarColor, s) {
-    const key = name + '\u0001' + rarLabel + '\u0001' + s.toFixed(4) + '\u0001' + curDpr.toFixed(3);
-    const hit = hudTextCaches.get(key);
-    if (hit) return hit;
-
-    // Render the cache at the SAME resolution as the main canvas (curDpr =
-    // dpr×supersample), so drawImage is 1:1 (no resample). A fixed 3× cache
-    // would be downscaled to devScale, softening thin strokes when zoomed out.
-    const R = curDpr;
-    const bw = HUD.W * s;
-    const bh = HUD.H * s;
-    const nameH = HUD.NAME_LINE_H * s;
-    const gapSprite = HUD.GAP_SPRITE_TO_NAME * s;
-    const gapNameHp = HUD.GAP_NAME_TO_HP * s;
-    const gapHpRar = HUD.GAP_HP_TO_RARITY * s;
-    const rarTop = gapSprite + nameH + gapNameHp + bh + gapHpRar;
-
-    if (!hudMeasureCtx) hudMeasureCtx = document.createElement('canvas').getContext('2d');
-    const meas = hudMeasureCtx;
-    // Fonts scale with zoom (`s`) so text tracks the mob sprite size — exactly
-    // like the original. Otherwise small text stays huge when camera pulls back.
-    const nameFont = '700 ' + (HUD.NAME_SIZE * s) + 'px ' + HUD.FAMILY;
-    const rarFont = '700 ' + (HUD.RARITY_SIZE * s) + 'px ' + HUD.FAMILY;
-    meas.setTransform(1, 0, 0, 1, 0, 0);
-    meas.font = nameFont;
-    const nameW = meas.measureText(name).width;
-    meas.font = rarFont;
-    const rarW = meas.measureText(rarLabel).width;
-
-    // Content box in HUD-local space (mob bottom-center = (0,0)).
-    const halfW = Math.max(nameW / 2, bw / 2, rarW - bw / 2) + 3;
-    const left = -halfW;
-    const cssW = halfW * 2;
-    const cssH = rarTop + 15 * s + 3;
-    const offX = -left;
-
-    const cv = document.createElement('canvas');
-    cv.width = Math.max(1, Math.ceil(cssW * R));
-    cv.height = Math.max(1, Math.ceil(cssH * R));
-    const c = cv.getContext('2d');
-    c.scale(R, R);
-    c.lineJoin = 'round';
-    c.lineCap = 'round';
-    c.textBaseline = 'top';
-
-    // Name — centered on local x=0, just under the sprite's bottom edge.
-    c.font = nameFont;
-    c.lineWidth = HUD.NAME_STROKE * s;
-    c.strokeStyle = '#181818';
-    c.fillStyle = '#FFFFFF';
-    c.textAlign = 'center';
-    c.strokeText(name, offX, gapSprite);
-    c.fillText(name, offX, gapSprite);
-
-    // Rarity — right edge pinned to the bar's right edge (local x = bw/2).
-    c.font = rarFont;
-    c.lineWidth = HUD.RARITY_STROKE * s;
-    c.strokeStyle = '#1B1B1B';
-    c.fillStyle = rarColor;
-    c.textAlign = 'right';
-    c.strokeText(rarLabel, offX + bw / 2 - 1, rarTop);
-    c.fillText(rarLabel, offX + bw / 2 - 1, rarTop);
-
-    const entry = { cv, left, top: 0, cssW, cssH };
-    if (hudTextCaches.size > 64) hudTextCaches.clear();
-    hudTextCaches.set(key, entry);
-    return entry;
+  // LIVE TUNING via URL — no more code-change ping-pong. Any positive number
+  // in the URL overrides the default above. Example:
+  //   ?hudH=6&hudname=10&hudrar=8.5&hudg2=3&hudg3=3&hudbs=0.6
+  // Dial them live, then tell me the final numbers and they become the defaults.
+  const HUD_KNOBS = {
+    W: 'hudw', H: 'hudh', NAME_SIZE: 'hudname', RARITY_SIZE: 'hudrar',
+    NAME_STROKE: 'hudns', RARITY_STROKE: 'hudrs', BAR_STROKE: 'hudbs',
+    GAP_SPRITE_TO_NAME: 'hudg1', GAP_NAME_TO_HP: 'hudg2', GAP_HP_TO_RARITY: 'hudg3',
+    NAME_LINE_H: 'hudnl', RARITY_LINE_H: 'hudrl',
+  };
+  for (const k in HUD_KNOBS) {
+    const v = parseFloat(params.get(HUD_KNOBS[k]));
+    if (Number.isFinite(v) && v > 0) HUD[k] = v;
   }
 
+  // Filled by drawHud when ?huddebug is on, so the debug panel can show the
+  // REAL per-mob numbers (scale s, resulting font px, stroke px) on your frame.
+  let hudDbgSample = null;
+
+  // The mob HUD scales with the mob's ON-SCREEN size, exactly like the native
+  // client's mob HUD (it grows when zoomed in, shrinks when zoomed out).
+  // scale = (R * sx) / HUD_SCALE_REF_PX, where R*sx is the mob's on-screen
+  // radius. HUD_SCALE_REF_PX is the on-screen radius at which the HUD renders
+  // at its base size (the HUD block's W/H/font values). Bigger HUD block =
+  // bigger plates; this constant sets where "base size" kicks in.
+  const HUD_SCALE_REF_PX = 17;
+  // Anchor the nameplate below the sprite's bottom edge, lifted past the wings
+  // (they extend below the body circle), so text never overlaps them.
+  // 1.4 (was 1.25): soldier/queen sprites have antennae, stingers and heads
+  // that extend BEYOND the body radius; at 1.25 they rotated over the name.
+  const HUD_SPRITE_LIFT = 1.5;
+
   // In-game style mob HUD, anchored BELOW the mob's bottom edge, stacked down:
-  //   Name (centered) -> HP capsule (centered) -> Rarity (right edge aligned to
-  //   the bar's right edge). Text comes from the crisp offscreen cache; the HP
-  //   fill is dynamic. Drawn before the sprite, so the mob renders on top.
+  //   Name (from the bar's LEFT edge) -> HP capsule -> Rarity (bar's RIGHT edge).
+  //   Text is drawn DIRECTLY per-frame at the exact scale (crisp at any zoom,
+  //   like the native client); the HP fill is dynamic. Drawn before the sprite,
+  //   so the mob renders on top.
+
   function drawHud(p, rScreen, scale, hud) {
     const s = scale || 1;
     const snap = (v) => Math.round(v * curDpr) / curDpr;
     const px = snap(p.x);
-    const baseY = snap(p.y + rScreen);
+    // Anchor below the sprite's bottom edge, lifted past the wings so the
+    // nameplate never overlaps them at any zoom.
+    const baseY = snap(p.y + rScreen * HUD_SPRITE_LIFT);
 
-    const bw = snap(HUD.W * s);
+    const rar = rarityAt(hud.rarity, hud.gender);
+    // Measure name/rarity so the HP bar SPANS them: the bar is at least as wide
+    // as the text, so the left-aligned name and right-aligned rarity sit exactly
+    // on the bar's edges (like the native client) instead of overflowing a
+    // fixed-width bar and looking desynced.
+    const nameFont = '700 ' + (HUD.NAME_SIZE * s) + 'px ' + HUD.FAMILY;
+    const rarFont = '700 ' + (HUD.RARITY_SIZE * s) + 'px ' + HUD.FAMILY;
+    ctx.font = nameFont;
+    const nameW = ctx.measureText(hud.name).width;
+    ctx.font = rarFont;
+    const rarW = ctx.measureText(rar[0]).width;
+    const bw = snap(Math.max(HUD.W * s, nameW, rarW));
     const bh = snap(HUD.H * s);
     const rad = bh * 0.45;
+    if (params.has('huddebug')) {
+      hudDbgSample = { s, nameFont: HUD.NAME_SIZE * s, nameStroke: HUD.NAME_STROKE * s, rarFont: HUD.RARITY_SIZE * s };
+    }
 
     // Clean slate: no leftover alpha/shadow/filter from other draws.
     ctx.save();
@@ -248,42 +219,88 @@
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
 
-    // 1 + 3. Name + Rarity via the crisp high-res offscreen cache.
-    const rar = rarityAt(hud.rarity, hud.gender);
-    const cache = getHudTextCache(hud.name, rar[0], rar[1], s);
-    ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(cache.cv, px + cache.left, baseY + cache.top, cache.cssW, cache.cssH);
+    // 1 + 3. Name + Rarity drawn DIRECTLY every frame at the exact scale `s`
+    // via strokeText/fillText. These rasterize at the current canvas resolution,
+    // so glyphs stay crisp at ANY zoom — no baked-cache drawImage resampling that
+    // softened them whenever the quantized (1/16) cache scale didn't match the
+    // exact scale. Same principle as the native client (draws text per-frame).
+    // Native alignment: name runs from the bar's LEFT edge rightward, rarity is
+    // pinned to the bar's RIGHT edge.
+    const barLeft = px - bw / 2;
+    const barRight = px + bw / 2;
+    const nameY = baseY + HUD.GAP_SPRITE_TO_NAME * s;
+    const rarY = baseY
+      + (HUD.GAP_SPRITE_TO_NAME + HUD.NAME_LINE_H + HUD.GAP_NAME_TO_HP) * s
+      + bh + HUD.GAP_HP_TO_RARITY * s;
 
-    // 2. HP bar — centered; subtle vertical gradient gives it volume.
+    ctx.textBaseline = 'top';
+    // Name — anchored to the bar's left edge, running right.
+    ctx.font = nameFont;
+    ctx.lineWidth = HUD.NAME_STROKE * s;
+    ctx.strokeStyle = '#101010';
+    ctx.fillStyle = '#FFFFFF';
+    ctx.textAlign = 'left';
+    ctx.strokeText(hud.name, barLeft, nameY);
+    ctx.fillText(hud.name, barLeft, nameY);
+    // Rarity — anchored to the bar's right edge.
+    ctx.font = rarFont;
+    ctx.lineWidth = HUD.RARITY_STROKE * s;
+    ctx.strokeStyle = '#141414';
+    ctx.fillStyle = rar[1];
+    ctx.textAlign = 'right';
+    ctx.strokeText(rar[0], barRight, rarY);
+    ctx.fillText(rar[0], barRight, rarY);
+
+    // 2. HP bar — native three-layer style: dark contour (#241c10, near-black
+    //    rim for a crisp edge), bright lime core (#75dd34) with a darker top
+    //    shade band (#759c30) and bottom shade
+    //    band (#79ae31), plus a white "damage trail" that lags behind so hits
+    //    drain out instead of snapping.
     const bx = snap(px - bw / 2);
     const by = snap(baseY + (HUD.GAP_SPRITE_TO_NAME + HUD.NAME_LINE_H + HUD.GAP_NAME_TO_HP) * s);
     const frac = Math.max(0, Math.min(1, hud.maxHp > 0 ? hud.hp / hud.maxHp : 0));
+    const trailFrac = hud.trail !== undefined
+      ? Math.max(0, Math.min(1, hud.trail / hud.maxHp)) : frac;
 
     ctx.fillStyle = 'rgba(20, 20, 20, 0.85)';
     capsule(bx, by, bw, bh, rad);
     ctx.fill();
 
+    // Damage trail (white ghost): only the part beyond the current fill shows.
+    if (trailFrac > frac + 0.002) {
+      ctx.fillStyle = 'rgba(255, 244, 240, 0.9)';
+      const tw = Math.max(bh, bw * trailFrac);
+      capsule(bx, by, tw, bh, rad);
+      ctx.fill();
+    }
+
+    // Three-layer fill. Clipped to the pill path so the horizontal shade bands
+    // follow the rounded shape and cut off cleanly at the current health width
+    // (no artifacts at partial HP). One clip + three fillRects — cheap.
     if (frac > 0) {
-      // Bar height is fixed now (s=1), so one cached gradient serves every mob
-      // every frame instead of one allocation per mob per frame.
-      if (!hudBarGrad || hudBarGradH !== bh) {
-        hudBarGrad = ctx.createLinearGradient(0, 0, 0, bh);
-        hudBarGrad.addColorStop(0, '#84E04A');
-        hudBarGrad.addColorStop(1, '#6AC622');
-        hudBarGradH = bh;
-      }
+      const fillW = Math.max(Math.min(bh, bw), bw * frac);
       ctx.save();
       ctx.translate(bx, by);
-      ctx.fillStyle = hudBarGrad;
-      const fillW = Math.max(Math.min(bh, bw), snap(bw * frac));
       capsule(0, 0, fillW, bh, rad);
-      ctx.fill();
+      ctx.clip();
+      ctx.fillStyle = '#759c30';                 // top shade band
+      ctx.fillRect(0, 0, fillW, bh * 0.2);
+      ctx.fillStyle = '#75dd34';                 // bright core
+      ctx.fillRect(0, bh * 0.2, fillW, bh * 0.6);
+      ctx.fillStyle = '#79ae31';                 // bottom shade band
+      ctx.fillRect(0, bh * 0.8, fillW, bh * 0.2);
       ctx.restore();
     }
 
-    ctx.lineWidth = HUD.BAR_STROKE * s;
-    ctx.strokeStyle = '#1B1B1B';
+    // Olive outer contour. Width snapped to WHOLE device pixels (round to the
+    // nearest integer device-pixel width, min 1): a fractional stroke width
+    // (e.g. 1.68px) spreads across two pixel rows via antialiasing and reads
+    // as a soft edge; a whole-pixel width rasterizes with a crisp border.
+    ctx.lineWidth = Math.max(1, Math.round(HUD.BAR_STROKE * s * curDpr)) / curDpr;
+    // Dark contour like the native HUD: on the yellow honeycomb the old olive
+    // #7f682f read as low-contrast/soft; a near-black rim makes the capsule
+    // edge crisp and "sealed" at any zoom.
+    ctx.strokeStyle = '#241c10';
     capsule(bx, by, bw, bh, rad);
     ctx.stroke();
 
@@ -503,31 +520,50 @@
   // their full renderer: it polls /world/test/state for mob entities and draws
   // bee sprite + health bar + damage numbers + hit flash from that data.
   // Combat feedback lags by roughly one poll interval (~50ms).
-  const BEE_BY_CLIENT_TYPE = { 3: 'lady', 5: 'baby', 6: 'worker', 7: 'soldier', 8: 'queen', 40: 'egg' };
+  // Client type 3 (ladybug) is intentionally absent: real ladybugs are drawn by
+  // the native client, not the overlay. The rest are re-skinned ant mobs.
+  const BEE_BY_CLIENT_TYPE = { 5: 'baby', 6: 'worker', 7: 'soldier', 8: 'queen', 40: 'egg' };
   const BEE_LABEL = {
     baby: 'Baby Bee', worker: 'Worker Bee', soldier: 'Soldier Bee',
     lady: 'Lady Bee', queen: 'Queen Bee', egg: 'Bee Egg',
   };
   const BEE_FEMALE = { lady: true };
   const POLL_MS = 33;
-  const RENDER_BUF_MS = 150;    // render this far in the past (smooth interp buffer)
+  const RENDER_BUF_MS = 80;     // render this far in the past (small interp window; the lowpass below does the smoothing)
   // Diagnostic: ?ovmobs=0 skips the overlay mob layer entirely, so we can see
   // what the native client renders underneath (the server's honey_garden mobs
   // use existing client mob types, so the client draws them itself).
   const NO_MOBS = new URLSearchParams(location.search).get('ovmobs') === '0';
   const DEATH_MS = 420;
   const FACING_OFFSET = 0;      // tune if a rig's default heading isn't +x
-  const HUD_REF_SX = 0.3;       // world->screen scale at which HUD is 1x; shrinks below
+
   let snapPrev = null;          // { time, list: Map(key -> mob) }
   let snapCurr = null;          // { time, list: Map(key -> mob) }
+  let overlayMapId = null;      // mapId of the world the overlay is polling
   let lastPoll = 0;
   let mobStatus = '';
+  // Server-clock interpolation timebase. The endpoint reports simMs = the world
+  // simulation clock at which the positions were captured. Arrival time carries
+  // variable serialize+transfer latency, which jittered the interpolation
+  // timebase. We track simOffset (the client<->server clock offset) with a fast
+  // EMA of (arrival - simMs) so the render point stays ~RENDER_BUF_MS behind the
+  // newest snapshot — in the smooth-interpolation zone. A fast EMA (vs. the old
+  // window-max) lets a one-off slow poll (GC/parse) decay within a sample or two
+  // instead of dragging mobs into the past for the whole window. Capped, and
+  // snapped on first sample / big clock jumps so it is correct immediately.
+  let simOffset = 0;
+  const latBuf = [];
+  const SIM_OFFSET_CAP = 300;
   const prevHp = new Map();
   const flashUntil = new Map();
+  const dispHp = new Map();    // key -> displayed HP, eases toward the real value
+  const trailHp = new Map();   // key -> lagging "damage trail" HP (drains slower)
   const facing = new Map();     // key -> radians, kept while a bee is idle
   const vel = new Map();        // key -> {vx,vy} world units/sec at newest snapshot
   const smoothV = new Map();    // key -> {vx,vy} smoothed velocity for facing
-  const hist = [];              // last 3 snapshots {t, list} for Hermite interpolation
+  const filtPos = new Map();    // key -> {x,y} lowpass-filtered world position (SecretProject smoothness port)
+  const hist = [];              // last 8 tick-stamped snapshots {t, list, vel} for Hermite interpolation
+  const ZERO_V = { vx: 0, vy: 0 }; // shared zero velocity (avoids per-frame allocs)
   const floaters = [];          // damage numbers
   const deaths = [];            // fading death ghosts
 
@@ -538,7 +574,10 @@
   const MOB_WORKER_SRC = (url, heavy) => `
     const U = ${JSON.stringify(url)};
     const H = ${JSON.stringify(heavy)};
+    const FAST_POLL = ${POLL_MS};      // 33ms when player is in honey_garden
+    const SLOW_POLL = 1000;            // 1s when player is elsewhere (garden, etc.)
     let busy = false;
+    let pollInterval = FAST_POLL;
     async function tick() {
       if (!busy) {
         busy = true;
@@ -550,6 +589,7 @@
           let world = null;
           let mobs = [];
           let sp = null;
+          let sim = null;
           if (Array.isArray(data.worlds) && data.worlds.length &&
               Array.isArray(data.worlds[0].mobs)) {
             // Lightweight /world/overlay/mobs shape.
@@ -557,6 +597,10 @@
             if (world) {
               mobs = world.mobs;
               sp = { mobsMs: world.mobsMs, simulatedMobs: world.simulatedMobs };
+              // Server simulation clock for these positions (ms). Null on old
+              // servers; the overlay then falls back to arrival-time stamps.
+              sim = typeof world.simMs === 'number' && isFinite(world.simMs)
+                ? world.simMs : null;
             }
           } else {
             // Legacy heavy /world/test/state fallback.
@@ -576,13 +620,19 @@
               }
             }
           }
-          postMessage({ mobs, world: !!world, t: performance.now(), sp });
+          // Adaptive polling: fast (33ms) only when player is in honey_garden
+          // with actual mobs to draw; slow (1s) everywhere else. This prevents
+          // 30 HTTP req/s + JSON parse + postMessage every 33ms when the overlay
+          // has nothing to do (e.g. player standing in garden).
+          const inHoneyGarden = world && world.mapId === 'honey_garden';
+          pollInterval = inHoneyGarden ? FAST_POLL : SLOW_POLL;
+          postMessage({ mobs, world: !!world, mapId: world && world.mapId ? world.mapId : null, t: performance.now(), sp, sim });
         } catch (err) { /* keep polling */ }
         busy = false;
       }
       // Recursive setTimeout (not setInterval): a slow 0.5 MB serialize+parse
       // must never stack overlapping polls into a feedback loop.
-      setTimeout(tick, ${POLL_MS});
+      setTimeout(tick, pollInterval);
     }
     setTimeout(tick, 0);
   `;
@@ -596,14 +646,16 @@
                                             location.origin + '/world/test/state')],
         { type: 'text/javascript' });
       const wk = new Worker(URL.createObjectURL(blob));
-      wk.onmessage = (ev) => applySnapshot(ev.data.mobs, ev.data.world, ev.data.t, ev.data.sp);
+      wk.onmessage = (ev) => applySnapshot(ev.data.mobs, ev.data.world, ev.data.t, ev.data.sp, ev.data.sim, ev.data.mapId);
       wk.onerror = () => { mobWorker = null; };
       mobWorker = wk;
     } catch { mobWorker = null; }
   }
 
   // mobsRaw: [{ k, t(client type), x, y, r, hp, mx, rad }] from worker or fallback.
-  function applySnapshot(mobsRaw, worldPresent, t, sp) {
+  // sim: server simulation clock (ms) for these positions, or null on old servers.
+  function applySnapshot(mobsRaw, worldPresent, t, sp, sim, mapId) {
+    overlayMapId = worldPresent && mapId ? mapId : null;
     if (lastSnapMsgT) cycleMs = t - lastSnapMsgT;
     lastSnapMsgT = t;
     srvSP = sp || null;
@@ -613,44 +665,97 @@
       mobStatus = 'not in honey_garden';
       return;
     }
+    // Interpolation timebase: server simulation clock when available, arrival
+    // time otherwise. `stamp` is what history/velocity/snapCurr all key on, so
+    // interpolation runs against the server clock instead of jittery arrival time.
+    let stamp = t;
+    if (typeof sim === 'number' && isFinite(sim)) {
+      stamp = sim;
+      latBuf.push(t - sim);
+      if (latBuf.length > 12) latBuf.shift();
+      const instOffset = t - sim;
+      // Follow the client<->server clock offset with a fast EMA instead of the
+      // window MAX. The max held one slow poll (GC/parse spike) for ~12 samples,
+      // dragging the render point into the past and freezing/stuttering mobs
+      // until the spike aged out. The EMA keeps the render point ~RENDER_BUF_MS
+      // behind the newest snapshot (smooth-interpolation zone) and lets a spike
+      // decay within a sample or two. Snap on the first sample and on large clock
+      // jumps (world restart) so the render point is correct immediately.
+      if (latBuf.length <= 1 || Math.abs(instOffset - simOffset) > 250) {
+        simOffset = instOffset;
+      } else {
+        simOffset = simOffset * 0.6 + instOffset * 0.4;
+      }
+      if (simOffset > SIM_OFFSET_CAP) simOffset = SIM_OFFSET_CAP;
+      // World restart rewinds the sim clock: drop stale samples so interpolation
+      // never mixes old and new epoch.
+      if (hist.length && stamp < hist[hist.length - 1].t) {
+        hist.length = 0;
+        vel.clear();
+        smoothV.clear();
+      }
+    } else {
+      simOffset = 0;
+    }
     const nextList = new Map();
     for (const e of mobsRaw) {
       const bee = BEE_BY_CLIENT_TYPE[e.t];
       if (!bee) continue;
       nextList.set(e.k, { bee, x: e.x, y: e.y, rarity: e.r, hp: e.hp, maxHp: e.mx, radius: e.rad });
     }
-    // Velocities for dead-reckoning: (newest - previous) / actual dt. Uneven poll
-    // cadence is fine — the velocity is a rate, not a per-frame step.
+    // Velocities for dead-reckoning AND Hermite tangents: (newest - previous) / dt
+    // on the same timebase as the stamps. The server sim clock advances in 50 ms
+    // tick steps while the worker polls every ~33 ms, so consecutive samples often
+    // carry the SAME stamp (identical positions). Pushing those duplicates creates
+    // zero-span segments, and dt=0 zeroes every velocity — the resulting knots get
+    // half-speed entry / overshooting exit tangents, which makes fast aggroed mobs
+    // visibly lurch back and forth. Fix: carry the previous velocity forward on a
+    // same-tick repeat, and only push strictly newer stamps into the history.
     const prevSnap = snapCurr;
-    const dt = prevSnap ? (t - prevSnap.time) / 1000 : 0;
+    const dt = prevSnap ? (stamp - prevSnap.time) / 1000 : 0;
+    const snapVel = new Map();
     for (const [key, m] of nextList) {
       const pm = prevSnap && prevSnap.list.get(key);
-      if (pm && dt > 0) vel.set(key, { vx: (m.x - pm.x) / dt, vy: (m.y - pm.y) / dt });
-      else if (!pm) vel.set(key, { vx: 0, vy: 0 });
+      let v;
+      if (pm && dt > 0) v = { vx: (m.x - pm.x) / dt, vy: (m.y - pm.y) / dt };
+      else if (pm) v = vel.get(key) || { vx: 0, vy: 0 };
+      else v = { vx: 0, vy: 0 };
+      vel.set(key, v);
+      snapVel.set(key, v);
     }
-    hist.push({ t, list: nextList });
-    while (hist.length > 3) hist.shift();
+    if (!hist.length || stamp > hist[hist.length - 1].t) {
+      hist.push({ t: stamp, list: nextList, vel: snapVel });
+      // 8 entries x 50 ms ticks = 350 ms of history: covers the 150 ms render
+      // buffer plus tick staleness, so the render point always lands between two
+      // real samples instead of clamping at the oldest one.
+      while (hist.length > 8) hist.shift();
+    }
     for (const key of Array.from(vel.keys())) if (!nextList.has(key)) vel.delete(key);
     for (const key of Array.from(smoothV.keys())) if (!nextList.has(key)) smoothV.delete(key);
-    // Mobs that vanished since the last snapshot died -> spawn a death ghost.
+    for (const key of Array.from(filtPos.keys())) if (!nextList.has(key)) filtPos.delete(key);
+    for (const key of Array.from(dispHp.keys())) {
+      if (!nextList.has(key)) { dispHp.delete(key); trailHp.delete(key); }
+    }
+    // Mobs that vanished since the last snapshot died -> spawn a death ghost that
+    // keeps the facing it had at death (it fades out looking where it looked).
     if (snapCurr) {
       for (const [key, m] of snapCurr.list) {
-        if (!nextList.has(key)) deaths.push({ x: m.x, y: m.y, bee: m.bee, rarity: m.rarity, radius: m.radius, born: t });
+        if (!nextList.has(key)) deaths.push({ x: m.x, y: m.y, bee: m.bee, rarity: m.rarity, radius: m.radius, born: t, ang: facing.get(key) || 0 });
       }
     }
-    // Damage numbers + hit flash on health loss.
+    // Damage numbers + hit flash (the white "мерцание") on health loss.
     for (const [key, m] of nextList) {
       const was = prevHp.get(key);
       if (was !== undefined && m.hp < was) {
-        floaters.push({ x: m.x, y: m.y, text: String(Math.max(1, Math.round(was - m.hp))), born: t });
-        flashUntil.set(key, t + 130);
+        floaters.push({ x: m.x, y: m.y, text: String(Math.max(1, Math.round(was - m.hp))), born: t, drift: Math.random() - 0.5 });
+        flashUntil.set(key, t + 140);
       }
       prevHp.set(key, m.hp);
     }
     for (const key of Array.from(prevHp.keys())) if (!nextList.has(key)) prevHp.delete(key);
     snapPrev = snapCurr;
-    snapCurr = { time: t, list: nextList };
-    mobStatus = nextList.size + ' bee(s)';
+    snapCurr = { time: stamp, list: nextList };
+    mobStatus = nextList.size + ' bee(s) fl:' + floaters.length;
   }
 
   let pollBusy = false;
@@ -680,7 +785,7 @@
                         r: e.rarity | 0, hp: e.health, mx: e.maxHealth, rad: e.radius || 0 });
           }
         }
-        applySnapshot(mobs, !!world, now, data.world ? data.world.stepProfile : null);
+        applySnapshot(mobs, !!world, now, data.world ? data.world.stepProfile : null, world ? 'honey_garden' : null);
       })
       .catch(() => { mobStatus = 'poll error'; })
       .finally(() => { pollBusy = false; });
@@ -696,7 +801,7 @@
     const flutter = Math.sin(now * 0.006 + wx * 0.01) * 0.3;
     ctx.save();
     ctx.globalAlpha = alpha;
-    if (flash) ctx.filter = 'brightness(2.3) saturate(0.25)';
+    if (flash) ctx.filter = 'sepia(1) saturate(6) hue-rotate(-40deg) brightness(1.5)';
     ctx.translate(p.x, p.y);
     ctx.rotate(ang + FACING_OFFSET);
     for (const part of mobRig.parts) drawPart(part, 0, 0, s, flutter);
@@ -707,42 +812,38 @@
 
   function drawMobs(now, toScreen, sx) {
     if (NO_MOBS) return;
-    // Damage numbers rise and fade.
-    for (let i = floaters.length - 1; i >= 0; i--) {
-      const f = floaters[i];
-      const age = now - f.born;
-      if (age > 650) { floaters.splice(i, 1); continue; }
-      const p = toScreen(f.x, f.y);
-      ctx.globalAlpha = Math.max(0, 1 - age / 650);
-      ctx.font = '700 ' + Math.max(13, Math.round(16 * Math.min(sx, 1.5))) + 'px ' + HUD.FAMILY;
-      ctx.textAlign = 'center';
-      ctx.lineWidth = 3;
-      ctx.strokeStyle = '#181818';
-      ctx.fillStyle = '#ffffff';
-      const rise = age * 0.05 * Math.max(sx, 0.5);
-      ctx.strokeText(f.text, p.x, p.y - rise);
-      ctx.fillText(f.text, p.x, p.y - rise);
-      ctx.globalAlpha = 1;
-    }
-    ctx.textAlign = 'left';
-    // Death ghosts fade + shrink in place.
+    // Death ghosts: a soft "poof" — the bee swells, tips over and drifts a
+    // little upward while fading out, keeping the facing it had at death.
     for (let i = deaths.length - 1; i >= 0; i--) {
       const d = deaths[i];
       const age = now - d.born;
       if (age > DEATH_MS) { deaths.splice(i, 1); continue; }
       const t = age / DEATH_MS;
-      drawBeeRig(d.bee, d.radius, d.x, d.y, toScreen, sx * (1 - 0.35 * t), 0, 1 - t, false, now);
+      const pop = 1 + 0.3 * (1 - Math.pow(1 - Math.min(1, t / 0.5), 2)); // swell to ~1.3
+      const alpha = t < 0.25 ? 1 : Math.max(0, 1 - (t - 0.25) / 0.75);   // hold, then fade
+      const spin = (d.ang || 0) + 0.5 * t;                               // gentle tip-over
+      const lift = d.radius * 0.6 * (1 - Math.pow(1 - t, 2));            // ease-out float up
+      drawBeeRig(d.bee, d.radius, d.x, d.y - lift, toScreen, sx * pop, spin, alpha, false, now);
     }
-    if (!snapCurr) return;
+    if (snapCurr) {
     const vw = canvas.clientWidth, vh = canvas.clientHeight;
     drawnCount = 0;
     for (const [key, m] of snapCurr.list) {
+      // Early-cull on the raw (un-interpolated) position: an offscreen mob skips
+      // the Hermite interpolation, lowpass filter, facing smoothing and ALL drawing.
+      // Honey Garden holds 371+ mobs but only ~30 are on screen, so this removes
+      // the bulk of the per-frame math — the main CPU hog. Margin covers the mob's
+      // on-screen radius + HUD so nothing pops at the edges.
+      const cp = toScreen(m.x, m.y);
+      if (cp.x < -150 || cp.x > vw + 150 || cp.y < -150 || cp.y > vh + 150) continue;
       // Hermite interpolation rendered RENDER_BUF_MS in the past: interpolating
       // (not extrapolating) between real snapshots is C1-smooth by construction
       // — no overshoot on chase curves, no catch-up lag, no snap-back. A small
       // safety lead past the newest snapshot covers poll-cycle stalls.
+      // History stamps are server sim-clock ms, so the render point is expressed
+      // on the same clock: (client now - calibrated offset) - buffer.
       let x = m.x, y = m.y;
-      const rt = now - RENDER_BUF_MS;
+      const rt = (now - simOffset) - RENDER_BUF_MS;
       const lastSnap = hist[hist.length - 1];
       if (lastSnap && rt >= lastSnap.t) {
         const v = vel.get(key);
@@ -757,11 +858,48 @@
         const a = hist[i], b = hist[i + 1];
         const pa = a.list.get(key), pb = b.list.get(key);
         if (pa && pb) {
-          const u = Math.max(0, Math.min(1, (rt - a.t) / (b.t - a.t)));
-          x = pa.x + (pb.x - pa.x) * u;
-          y = pa.y + (pb.y - pa.y) * u;
+          const span = b.t - a.t;
+          const u = span > 0 ? Math.max(0, Math.min(1, (rt - a.t) / span)) : 0;
+          const h = span / 1000; // segment length in seconds
+          // Cubic Hermite with velocity-aware tangents. Each stored velocity is
+          // the one arriving at its snapshot, so the tangent at a knot is the
+          // average of the incoming and outgoing segment velocities:
+          //   at a: (va + vb)/2,  at b: (vb + vc)/2.
+          // This is C1-continuous across knots and follows the steering curve
+          // instead of cutting corners — the chase stutter comes from the old
+          // linear lerp's velocity discontinuity at every snapshot boundary.
+          const va = (a.vel && a.vel.get(key)) || ZERO_V;
+          const vb = (b.vel && b.vel.get(key)) || ZERO_V;
+          const cSnap = hist[i + 2];
+          const vc = (cSnap && cSnap.vel && cSnap.vel.get(key)) || vb;
+          const m0x = (va.vx + vb.vx) * 0.5, m0y = (va.vy + vb.vy) * 0.5;
+          const m1x = (vb.vx + vc.vx) * 0.5, m1y = (vb.vy + vc.vy) * 0.5;
+          const u2 = u * u, u3 = u2 * u;
+          const h00 = 2 * u3 - 3 * u2 + 1, h10 = u3 - 2 * u2 + u;
+          const h01 = -2 * u3 + 3 * u2, h11 = u3 - u2;
+          x = h00 * pa.x + h10 * h * m0x + h01 * pb.x + h11 * h * m1x;
+          y = h00 * pa.y + h10 * h * m0y + h01 * pb.y + h11 * h * m1y;
         }
       }
+      // Low-pass filter — ported from SecretProject client/js/game_loop.js. The
+      // interpolated world position is smoothed by an exponential filter (τ=0.12s)
+      // and the sprite is drawn at the filter output DIRECTLY (no second catch-up
+      // stage — that reintroduced micro-ticks). This single smoothing stage absorbs
+      // render-point jitter and snapshot irregularity that Hermite alone can't.
+      const fpK = 1 - Math.exp(-frameDt * 0.001 / 0.12);
+      let fp = filtPos.get(key);
+      if (!fp) { fp = { x, y }; filtPos.set(key, fp); }
+      else {
+        const ddx = x - fp.x, ddy = y - fp.y;
+        // Snap (don't glide) when the filter lags far behind — a mob that was
+        // culled off-screen and re-entered, or teleported. Otherwise its frozen
+        // filter position would slide across the screen on re-entry: a visible
+        // stutter. 120u is ~2-3x the normal chase lag (~36-60u), so only real
+        // jumps snap, never smooth on-screen movement.
+        if (ddx * ddx + ddy * ddy > 14400) { fp.x = x; fp.y = y; }
+        else { fp.x += ddx * fpK; fp.y += ddy * fpK; }
+      }
+      x = fp.x; y = fp.y;
       let ang = facing.get(key) || 0;
       const v = vel.get(key);
       // Facing: smooth the velocity vector, then ease the angle along the
@@ -798,18 +936,134 @@
       // Size from the entity's live radius (rarity-scaled hitbox), not a fixed
       // per-species constant: ultra mobs/eggs are much bigger than their base.
       const R = m.radius || MOB_RADIUS[m.bee] || 22;
-      // HUD is always drawn: capped at 1x when zoomed in, and shrinks with the
-      // camera below the reference scale (never giant, never hidden).
-      const hudScale = Math.min(1, sx / HUD_REF_SX);
-      drawHud(p, R * sx, hudScale, {
+      // HUD scales with the mob's ON-SCREEN size (R * sx), exactly like the
+      // native client's mob HUD: it grows/shrinks with the sprite, so a far
+      // camera never leaves a giant fixed plate over a tiny bee. Base size is
+      // tuned so at the reference radius the plate ≈ the mob's diameter.
+      const rScreen = R * sx;
+      // Reverted to the corridor state the user approved: linear growth from
+      // the on-screen radius, clamped to [0.75, 1.0].
+      const hudScale = Math.max(0.75, Math.min(1.0, rScreen / HUD_SCALE_REF_PX));
+      // Smooth HP: the coloured fill eases toward the real HP; a slower white
+      // damage-trail lags behind so damage drains out gracefully (no snap).
+      const easeFill = Math.min(1, frameDt * 0.010);
+      const easeTrail = Math.min(1, frameDt * 0.004);
+      let dh = dispHp.get(key);
+      let th = trailHp.get(key);
+      if (dh === undefined) { dh = m.hp; th = m.hp; }
+      else { dh += (m.hp - dh) * easeFill; th += (m.hp - th) * easeTrail; }
+      if (Math.abs(dh - m.hp) < 0.5) dh = m.hp;
+      if (th < dh) th = dh;                       // trail never below the fill
+      if (Math.abs(th - m.hp) < 0.5) th = m.hp;
+      dispHp.set(key, dh);
+      trailHp.set(key, th);
+      drawHud(p, rScreen, hudScale, {
         name: BEE_LABEL[m.bee] || m.bee,
         rarity: m.rarity,
         gender: BEE_FEMALE[m.bee] ? 'f' : 'm',
-        hp: m.hp, maxHp: m.maxHp,
+        hp: dh, trail: th, maxHp: m.maxHp,
       });
       drawBeeRig(m.bee, R, x, y, toScreen, sx, ang, 1, now < (flashUntil.get(key) || 0), now);
     }
+    }
+    // Damage numbers drawn LAST so they sit on top of the mob sprites (red).
+    ctx.textBaseline = 'middle';
+    for (let i = floaters.length - 1; i >= 0; i--) {
+      const f = floaters[i];
+      const age = now - f.born;
+      const LIFE = 700;
+      if (age > LIFE) { floaters.splice(i, 1); continue; }
+      const p = toScreen(f.x, f.y);
+      const k = age / LIFE;
+      const ease = 1 - Math.pow(1 - k, 3);
+      const rise = ease * 44 * Math.max(sx, 0.5);
+      const driftX = (f.drift || 0) * 26 * Math.max(sx, 0.5) * ease;
+      const pop = 1 + 0.4 * Math.max(0, 1 - age / 110);
+      const alpha = k < 0.6 ? 1 : Math.max(0, 1 - (k - 0.6) / 0.4);
+      const size = Math.max(13, 16 * Math.min(sx, 1.5)) * pop;
+      ctx.globalAlpha = alpha;
+      ctx.font = '700 ' + size.toFixed(1) + 'px ' + HUD.FAMILY;
+      ctx.textAlign = 'center';
+      ctx.lineJoin = 'round';
+      ctx.lineWidth = Math.max(3, size * 0.22);
+      ctx.strokeStyle = '#181818';
+      ctx.fillStyle = '#ff4633';
+      const fx = p.x + driftX, fy = p.y - rise;
+      ctx.strokeText(f.text, fx, fy);
+      ctx.fillText(f.text, fx, fy);
+      ctx.globalAlpha = 1;
+    }
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
   }
+
+  // Debug (?ovraw=1): draw the RAW server staircase — each mob's last snapshot
+  // positions (no interpolation) as a red polyline + dots. If this path is
+  // smooth/monotonic, the server positions and the render are faithful; if it
+  // zigzags backward, the jitter is in the server-side positions themselves.
+  function drawRawStaircase(toScreen) {
+    if (!hist.length || !snapCurr) return;
+    const vw = canvas.clientWidth, vh = canvas.clientHeight;
+    ctx.save();
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = 'rgba(255,70,70,0.9)';
+    ctx.fillStyle = 'rgba(255,70,70,0.95)';
+    for (const key of snapCurr.list.keys()) {
+      const pts = [];
+      for (const h of hist) {
+        const m = h.list.get(key);
+        if (m) pts.push(toScreen(m.x, m.y));
+      }
+      if (pts.length < 2) continue;
+      let vis = false;
+      for (const p of pts) {
+        if (p.x > -120 && p.x < vw + 120 && p.y > -120 && p.y < vh + 120) { vis = true; break; }
+      }
+      if (!vis) continue;
+      ctx.beginPath();
+      ctx.moveTo(pts[0].x, pts[0].y);
+      for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+      ctx.stroke();
+      for (const p of pts) ctx.fillRect(p.x - 1.5, p.y - 1.5, 3, 3);
+    }
+    ctx.restore();
+  }
+
+  // Map name under the minimap. The frozen client only labels its own embedded
+  // maps, so the custom honey_garden map gets its label drawn here (top-right,
+  // just below the minimap). Placement/scale are tunable constants.
+  const MAP_LABEL = {
+    text: 'Медовый Сад',
+    size: 14,          // font px (smaller so it doesn't stick out over the map)
+    rightMargin: 13,   // px from the right edge (aligns under the minimap)
+    baselineY: 112,    // px from the top (lowered so it clears the minimap / tutorial popup)
+  };
+  function drawMapName(cw) {
+    const m = MAP_LABEL;
+    ctx.save();
+    ctx.font = '700 ' + m.size + 'px Game, sans-serif';
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'alphabetic';
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = Math.max(3, m.size * 0.3);
+    ctx.strokeStyle = 'rgba(15, 12, 6, 0.9)';
+    const x = cw - m.rightMargin;
+    ctx.strokeText(m.text, x, m.baselineY);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText(m.text, x, m.baselineY);
+    ctx.restore();
+  }
+
+  // The minimap expands when the pointer hovers over it; while it is expanded
+  // it covers the spot where the map-name label sits, so we hide the label
+  // whenever the pointer is over the minimap's home corner (top-right). The
+  // hover box is an estimate of the minimap footprint — tune if it misfires.
+  const MINIMAP_HOVER = { right: 175, top: 175 };
+  let mouseOverMinimap = false;
+  window.addEventListener('mousemove', (e) => {
+    const cw = canvas.clientWidth || window.innerWidth;
+    mouseOverMinimap = e.clientX > cw - MINIMAP_HOVER.right && e.clientY < MINIMAP_HOVER.top;
+  });
 
   function frame(time) {
     requestAnimationFrame(frame);
@@ -823,10 +1077,13 @@
     lastFrameT = time;
     try {
       const dpr = window.devicePixelRatio || 1;
-      // Render at least 3x and let the browser downscale (supersampling). This
-      // makes small text/thin strokes look smooth — closer to the game's SDF
-      // font — instead of pixelated/soft. curDpr = total device scale for snap.
-      const devScale = Math.max(dpr, 3);
+      // Supersampling: default 4x for crisp text. Override INSTANTLY via the URL
+      // without a code change — e.g. append ?ss=3 or ?ss=2 to roll back if 4x
+      // hurts FPS in a crowd. Clamped to 1..5. curDpr = device scale for the HUD
+      // text cache + pixel snapping, so it tracks this level automatically.
+      const ssRaw = parseFloat(params.get('ss'));
+      const ssLevel = Number.isFinite(ssRaw) ? Math.max(1, Math.min(5, ssRaw)) : 3;
+      const devScale = Math.max(dpr, ssLevel);
       curDpr = devScale;
       const cw = canvas.clientWidth || window.innerWidth;
       const ch = canvas.clientHeight || window.innerHeight;
@@ -837,10 +1094,46 @@
       ctx.imageSmoothingQuality = 'high';
       ctx.clearRect(0, 0, cw, ch);
 
-      // Always-visible status line (top-left) so we can see what's happening.
-      ctx.font = '700 16px monospace';
-      ctx.fillStyle = statusColor;
-      ctx.fillText('OVERLAY: ' + status, 10, 24);
+      // Map name under the minimap. The frozen client only labels its own
+      // embedded maps, so the custom honey_garden map gets its label here.
+      // Hidden while the pointer hovers the minimap (it expands and would
+      // otherwise sit on top of the label).
+      if (overlayMapId === 'honey_garden' && !mouseOverMinimap) drawMapName(cw);
+
+      // Status line: hidden by default for a clean view; add ?dbg to show it.
+      if (params.has('dbg')) {
+        ctx.font = '700 16px monospace';
+        ctx.fillStyle = statusColor;
+        ctx.fillText('OVERLAY: ' + status, 10, 24);
+      }
+
+      // HUD debug panel (?huddebug): the REAL numbers on YOUR frame — canvas
+      // resolution, dpr, and the per-mob scale s / font px / stroke px — so the
+      // sharpness question is settled with facts, not guesses.
+      if (params.has('huddebug')) {
+        const ds = hudDbgSample;
+        const lines = [
+          'dpr=' + dpr + '   devScale(curDpr)=' + curDpr,
+          'canvas buffer=' + canvas.width + 'x' + canvas.height + '   CSS=' +
+            canvas.clientWidth + 'x' + canvas.clientHeight,
+          'HUD  W=' + HUD.W + '  H=' + HUD.H + '  name=' + HUD.NAME_SIZE +
+            '  rar=' + HUD.RARITY_SIZE,
+          'gaps s/n/h/r=' + HUD.GAP_SPRITE_TO_NAME + '/' + HUD.GAP_NAME_TO_HP + '/' +
+            HUD.GAP_HP_TO_RARITY + '   strokes n/r/bar=' + HUD.NAME_STROKE + '/' +
+            HUD.RARITY_STROKE + '/' + HUD.BAR_STROKE,
+          ds ? 'sample mob:  s=' + ds.s.toFixed(2) + '   name=' + ds.nameFont.toFixed(1) +
+                'px CSS (' + (ds.nameFont * curDpr).toFixed(0) + 'px buffer)   stroke=' +
+                ds.nameStroke.toFixed(2) + 'px'
+             : 'sample mob:  (none drawn yet)',
+        ];
+        ctx.save();
+        ctx.font = '13px monospace';
+        ctx.fillStyle = 'rgba(0,0,0,0.72)';
+        ctx.fillRect(8, 34, 600, lines.length * 18 + 12);
+        ctx.fillStyle = '#7CFC00';
+        for (let i = 0; i < lines.length; i++) ctx.fillText(lines[i], 14, 52 + i * 18);
+        ctx.restore();
+      }
 
       const cam = readCamera();
       if (!cam) {
@@ -854,7 +1147,7 @@
         x: (wx - cam.x) * sx + cw / 2,
         y: (wy - cam.y) * sy + ch / 2,
       });
-      status = `cam ${cam.x.toFixed(0)},${cam.y.toFixed(0)} zoom ${cam.zoom.toFixed(2)} vw ${cam.vw.toFixed(0)} vh ${cam.vh.toFixed(0)} sx ${sx.toFixed(3)} rig:${rig ? 'Y' : 'N'} ${mobStatus} | fps ${fpsEma.toFixed(0)} cyc ${cycleMs.toFixed(0)}ms drawn ${drawnCount} age ${snapCurr ? Math.round(performance.now() - snapCurr.time) : -1}ms${srvSP ? ` srv mobs ${srvSP.mobsMs}ms sim ${srvSP.simulatedMobs}` : ''}`;
+      status = `cam ${cam.x.toFixed(0)},${cam.y.toFixed(0)} zoom ${cam.zoom.toFixed(2)} vw ${cam.vw.toFixed(0)} vh ${cam.vh.toFixed(0)} sx ${sx.toFixed(3)} rig:${rig ? 'Y' : 'N'} ${mobStatus} | fps ${fpsEma.toFixed(0)} cyc ${cycleMs.toFixed(0)}ms drawn ${drawnCount} age ${snapCurr ? Math.round(performance.now() - simOffset - snapCurr.time) : -1}ms off ${simOffset.toFixed(0)}ms${srvSP ? ` srv mobs ${srvSP.mobsMs}ms sim ${srvSP.simulatedMobs}` : ''}`;
       statusColor = '#00ff88';
 
       // Dump raw renderer floats to locate the real viewport/scale fields.
@@ -870,17 +1163,19 @@
           ctx.fillText(`+${(row * 32).toString().padStart(3)}: ` + vals.join('  '), 10, 60 + row * 18);
         }
       }
-      // Alignment grid: world tile lines (512u).
-      ctx.strokeStyle = 'rgba(0,255,120,0.4)';
-      ctx.lineWidth = 1;
-      const halfW = cw / 2 / sx, halfH = ch / 2 / sy;
-      for (let wx = Math.floor((cam.x - halfW) / TILE) * TILE; wx <= cam.x + halfW; wx += TILE) {
-        const x = toScreen(wx, cam.y).x;
-        ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, ch); ctx.stroke();
-      }
-      for (let wy = Math.floor((cam.y - halfH) / TILE) * TILE; wy <= cam.y + halfH; wy += TILE) {
-        const y = toScreen(cam.x, wy).y;
-        ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(cw, y); ctx.stroke();
+      // Alignment grid: hidden by default; add ?grid to show world tile lines.
+      if (params.has('grid')) {
+        ctx.strokeStyle = 'rgba(0,255,120,0.4)';
+        ctx.lineWidth = 1;
+        const halfW = cw / 2 / sx, halfH = ch / 2 / sy;
+        for (let wx = Math.floor((cam.x - halfW) / TILE) * TILE; wx <= cam.x + halfW; wx += TILE) {
+          const x = toScreen(wx, cam.y).x;
+          ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, ch); ctx.stroke();
+        }
+        for (let wy = Math.floor((cam.y - halfH) / TILE) * TILE; wy <= cam.y + halfH; wy += TILE) {
+          const y = toScreen(cam.x, wy).y;
+          ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(cw, y); ctx.stroke();
+        }
       }
 
       // Server-driven bees: the native client excludes honey_garden mobs from
@@ -903,6 +1198,7 @@
         }
       }
       drawMobs(time, toScreen, sx);
+      if (params.has('ovraw')) drawRawStaircase(toScreen);
     } catch (e) {
       status = 'ERROR: ' + e.message; statusColor = '#ff4444';
     }

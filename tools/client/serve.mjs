@@ -40,6 +40,10 @@ export async function startWorldHost({
     path: 'web/overlay.js',
     contentType: 'text/javascript; charset=utf-8',
   });
+  resources.set('/hudlab.html', {
+    path: 'web/hudlab.html',
+    contentType: 'text/html; charset=utf-8',
+  });
   resources.set('/admin', {
     path: 'web/admin.html',
     contentType: 'text/html; charset=utf-8',
@@ -67,7 +71,7 @@ export async function startWorldHost({
   }
   const networkFixture = transport === undefined ? null : createNetworkFixture(transport);
   const csp =
-    "default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'self'";
+    "default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'self'";
   let backendPort, backendOrigin, child;
   const sockets = new Set();
   const upstreamSockets = new Set();
