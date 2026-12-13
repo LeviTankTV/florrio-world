@@ -978,6 +978,41 @@ WorldCatalog WorldCatalog::load(const std::filesystem::path& path,
       result.petal_behaviors_.emplace(*kind, parse_petal_behavior(value));
     }
   }
+
+  // Local addition: Honey Garden reuses the existing ant/ladybug identities but
+  // gives them bee-themed drop tables. These overrides apply only when a world
+  // instance runs the "honey_garden" map (see WorldInstance::mob_drops); anywhere
+  // else the same mobs keep their catalog (ant) drops. Built with the same
+  // derive_drop_chances used for catalog drops, so per-rarity odds are genuine.
+  {
+    const std::pair<Mob, std::vector<std::pair<Petal, double>>> bee_table[] = {
+        {Mob::ant_worker, {{Petal::wax, 1.0}, {Petal::honey, 0.5}, {Petal::clover, 0.3}}},
+        {Mob::ant_baby, {{Petal::pollen, 0.7}, {Petal::ant_egg, 0.4}}},
+        {Mob::ant_soldier, {{Petal::stinger, 1.0}, {Petal::shell, 0.5}, {Petal::cutter, 0.4}}},
+        {Mob::ladybug, {{Petal::honey, 1.0}, {Petal::basil, 0.6}, {Petal::rose, 0.5}}},
+        {Mob::ant_queen, {{Petal::honey, 1.0}, {Petal::ant_egg, 0.6}, {Petal::wax, 0.5}}},
+        {Mob::ant_egg, {{Petal::ant_egg, 1.0}}},
+    };
+    for (const auto& [mob, drops] : bee_table) {
+      if (result.find_mob(mob) == nullptr) {
+        continue;
+      }
+      std::vector<MobDropDefinition> built;
+      built.reserve(drops.size());
+      for (const auto& [petal, base_chance] : drops) {
+        const auto* petal_def = result.find_petal(petal);
+        if (petal_def == nullptr) {
+          continue;
+        }
+        MobDropDefinition parsed;
+        parsed.base_chance = base_chance;
+        parsed.petal = petal;
+        derive_drop_chances(parsed, *petal_def, mob);
+        built.push_back(std::move(parsed));
+      }
+      result.honey_garden_drops_.emplace(mob, std::move(built));
+    }
+  }
   return result;
 }
 

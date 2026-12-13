@@ -36,6 +36,10 @@ export async function startWorldHost({
     path: 'web/shop-price.js',
     contentType: 'text/javascript; charset=utf-8',
   });
+  resources.set('/overlay.js', {
+    path: 'web/overlay.js',
+    contentType: 'text/javascript; charset=utf-8',
+  });
   resources.set('/admin', {
     path: 'web/admin.html',
     contentType: 'text/html; charset=utf-8',
@@ -158,6 +162,32 @@ export async function startWorldHost({
         if (!response.writableFinished) upstream.destroy();
       });
       request.pipe(upstream);
+      return;
+    }
+    // Overlay art assets (bee rigs): /art/<rel> -> data/art/<rel>.
+    if (route.startsWith('/art/')) {
+      const rel = route.slice('/art/'.length);
+      const resolved = path.resolve(root, 'data', 'art', rel);
+      const artRoot = path.resolve(root, 'data', 'art');
+      if (!resolved.startsWith(artRoot + path.sep) || !existsSync(resolved)) {
+        response.writeHead(404).end('Unknown art asset');
+        return;
+      }
+      const ext = path.extname(resolved);
+      const type = ext === '.png' ? 'image/png'
+        : ext === '.json' ? 'application/json'
+        : 'application/octet-stream';
+      try {
+        const body = await readFile(resolved);
+        response.writeHead(200, {
+          'Content-Type': type,
+          'Content-Length': body.length,
+          'Cache-Control': 'no-store',
+        });
+        response.end(request.method === 'HEAD' ? undefined : body);
+      } catch {
+        response.writeHead(404).end('Art asset unreadable');
+      }
       return;
     }
     const resource = resources.get(route);

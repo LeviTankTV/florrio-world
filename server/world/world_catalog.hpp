@@ -116,6 +116,13 @@ class WorldCatalog {
   [[nodiscard]] const std::vector<MobDefinition>& mobs() const { return mobs_; }
   [[nodiscard]] const PetalDefinition* find_petal(Petal kind) const;
   [[nodiscard]] const MobDefinition* find_mob(Mob kind) const;
+  // Local addition (not derived from the client export): Honey Garden reuses the
+  // existing ant/ladybug mob identities but swaps their drop tables for bee-themed
+  // loot. Returns null when the mob has no Honey Garden override.
+  [[nodiscard]] const std::vector<MobDropDefinition>* honey_garden_drops(Mob kind) const {
+    const auto it = honey_garden_drops_.find(kind);
+    return it == honey_garden_drops_.end() ? nullptr : &it->second;
+  }
   [[nodiscard]] const PetalDefinition& petal(Petal kind) const;
   [[nodiscard]] const MobDefinition& mob(Mob kind) const;
 
@@ -140,6 +147,9 @@ class WorldCatalog {
   std::string behavior_sha256_;
   std::vector<PetalDefinition> petals_;
   std::vector<MobDefinition> mobs_;
+  // Honey Garden drop overrides (see honey_garden_drops()). Local choice, built
+  // at load time from a fixed table in world_catalog.cpp.
+  std::map<Mob, std::vector<MobDropDefinition>> honey_garden_drops_;
   std::map<Petal, std::size_t> petal_by_kind_;
   std::map<Mob, std::size_t> mob_by_kind_;
   std::map<Petal, PetalBehavior> petal_behaviors_;

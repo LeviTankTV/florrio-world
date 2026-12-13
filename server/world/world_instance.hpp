@@ -699,6 +699,10 @@ class WorldInstance {
  private:
   const PetalDefinition& petal_definition(Petal kind) const;
   const MobDefinition& mob_definition(Mob kind) const;
+  // Drop table for a mob in this instance's map. Returns the Honey Garden bee
+  // override when this map runs "honey_garden" and the mob has one; otherwise the
+  // mob's catalog (ant) drops. Valid for the instance lifetime.
+  [[nodiscard]] const std::vector<MobDropDefinition>* mob_drops(Mob kind) const;
   [[nodiscard]] const PetalRarityRules* definition_for_rarity(Petal kind, Rarity rarity) const;
 
   struct PetalSlot {

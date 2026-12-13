@@ -121,6 +121,14 @@ const MobDefinition& WorldInstance::mob_definition(Mob kind) const {
   }
   return catalog_->mob(kind);
 }
+const std::vector<MobDropDefinition>* WorldInstance::mob_drops(Mob kind) const {
+  if (catalog_ && map_ && map_->map_id() == "honey_garden") {
+    if (const auto* override_drops = catalog_->honey_garden_drops(kind)) {
+      return override_drops;
+    }
+  }
+  return &mob_definition(kind).drops;
+}
 const PetalRarityRules* WorldInstance::definition_for_rarity(Petal kind, Rarity rarity) const {
   const auto& definition = petal_definition(kind);
   const auto& row = definition.rarities[rarity];

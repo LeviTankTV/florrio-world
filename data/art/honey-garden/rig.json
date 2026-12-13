@@ -403,5 +403,20 @@
     ]
    }
   ]
+ },
+ "egg": {
+  "title": "Bee Egg",
+  "bodyHeight": 811,
+  "parts": [
+   {
+    "name": "egg",
+    "file": "egg/egg.png",
+    "x": -348.0,
+    "y": -405.5,
+    "w": 696,
+    "h": 811,
+    "pivot": null
+   }
+  ]
  }
 }

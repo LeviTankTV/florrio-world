@@ -1,5 +1,7 @@
 #include "net/dev_routes.hpp"
 #include "wire/projection.hpp"
+#include "world/catalog_types.hpp"
+#include "world/world_instance.hpp"
 
 #include <optional>
 #include <charconv>
@@ -52,6 +54,52 @@ std::optional<app::ProjectionStep> projection_step(std::string_view name) {
 DevReply handle_dev_request(const DevRequest& request, const DevAccess& access) {
   if (request.target == "/world/test/state" && request.method == "GET") {
     return {true, 200, access.diagnostic()};
+  }
+  if (request.target == "/world/overlay/mobs" && request.method == "GET") {
+    // Lightweight mob-only snapshot for the web overlay. The full /world/test/state
+    // payload (~0.5 MB: every world, petals, 2048 events) made the overlay poll
+    // cycle ~130 ms; this returns just mob positions + the step profile for the
+    // first session's world, so the poll stays under ~30 ms.
+    std::string body = "{\"worlds\":[";
+    bool firstWorld = true;
+    access.each_game_session([&](DevSession& selected) {
+      auto* world = selected.session.active_world();
+      if (!world) {
+        return true;
+      }
+      if (!firstWorld) {
+        body += ',';
+      }
+      firstWorld = false;
+      body += "{\"mapId\":\"" + world->map().map_id() + "\",\"player\":true,"
+              "\"mobsMs\":" + std::to_string(world->step_profile().mobs_ms) +
+              ",\"simulatedMobs\":" + std::to_string(world->step_profile().simulated_mobs) +
+              ",\"mobs\":[";
+      bool first = true;
+      for (const auto& entity : world->visible_entities()) {
+        if (entity.kind != florr::world::EntityKind::mob) {
+          continue;
+        }
+        if (!first) {
+          body += ',';
+        }
+        first = false;
+        body += "{\"k\":\"" + std::to_string(entity.id.slot) + ":" +
+                std::to_string(entity.id.generation) + "\",\"t\":" +
+                std::to_string(florr::world::client_entity_type(entity.kind, entity.petal,
+                                                                entity.mob, entity.map_object)) +
+                ",\"x\":" + std::to_string(entity.position.x) +
+                ",\"y\":" + std::to_string(entity.position.y) +
+                ",\"r\":" + std::to_string(florr::world::client_rarity(entity.rarity)) +
+                ",\"hp\":" + std::to_string(entity.health) +
+                ",\"mx\":" + std::to_string(entity.max_health) +
+                ",\"rad\":" + std::to_string(entity.radius) + "}";
+      }
+      body += "]}";
+      return false;  // One session's world is all the overlay renders.
+    });
+    body += "]}";
+    return {true, 200, body};
   }
   if (request.target.starts_with("/world/test/set-kind?") && request.method == "POST") {
     // Development fixture: override the client map_resource kind for a map that

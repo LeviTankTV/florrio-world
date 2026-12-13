@@ -739,6 +739,21 @@ double world_interest_radius(const LogicalSession& state) {
   // authoritative scale for selection so Antennae never reveal an empty ring.
   return 4096 * (1 + state.world->player_stats(state.life).vision_delta);
 }
+// Honey Garden bees are drawn by web/overlay.js (from this server's mob
+// coordinates via /world/test/state), not by the native client. Exclude mob
+// entities from the client projection while the player is in "honey_garden" so
+// the client draws no ant sprites or "Worker Ant" nameplates for them. Drops
+// (EntityKind::drop) spawn on death as independent entities and keep flowing.
+void suppress_overlay_mobs(const std::string& map_id,
+                           std::vector<world::WorldEntityView>& entities) {
+  if (map_id != "honey_garden") return;
+  entities.erase(
+      std::remove_if(entities.begin(), entities.end(),
+                     [](const world::WorldEntityView& entity) {
+                       return entity.kind == world::EntityKind::mob;
+                     }),
+      entities.end());
+}
 std::vector<Bytes> world_baseline_records(LogicalSession& state, bool include_region = false) {
   std::vector<Bytes> records;
   if (include_region) {
@@ -752,7 +767,8 @@ std::vector<Bytes> world_baseline_records(LogicalSession& state, bool include_re
   append_map_portals(state, records);
   const auto* player_body = player->body.valid() ? world->bodies().find(player->body) : nullptr;
   const auto center = player_body != nullptr ? player_body->position : world->spawn_point();
-  const auto entities = world->entities_in_interest(center, world_interest_radius(state));
+  auto entities = world->entities_in_interest(center, world_interest_radius(state));
+  suppress_overlay_mobs(world->map().map_id(), entities);
   // Allocate only entities actually selected for this view, before resolving
   // owner/source links. Reused lower slots can precede their spawning mob.
   for (const auto& entity : entities) (void)handle_for(state, entity.id);
@@ -781,7 +797,8 @@ std::vector<Bytes> world_delta_records(LogicalSession& state) {
       player != nullptr && player->body.valid() ? world->bodies().find(player->body) : nullptr;
   const auto player_position =
       player_body != nullptr ? player_body->position : world->spawn_point();
-  const auto entities = world->entities_in_interest(player_position, world_interest_radius(state));
+  auto entities = world->entities_in_interest(player_position, world_interest_radius(state));
+  suppress_overlay_mobs(world->map().map_id(), entities);
   // Allocate handles for the entire view before emitting references between
   // entities. The interest query supplies unique entities in identity order.
   struct Projection {

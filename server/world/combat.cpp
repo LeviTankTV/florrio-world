@@ -2610,7 +2610,9 @@ void WorldInstance::settle_deaths() {
       }
       // The winner's daily bonus replaces the global loot multiplier.
       const int roll_count = ten_super_loot ? 10 : loot_rolls(owner_account);
-      for (const auto& loot : definition.drops) {
+      // Honey Garden swaps in bee-themed drop tables for the reused ant/ladybug
+      // identities; every other map keeps the catalog (ant) drops.
+      for (const auto& loot : *mob_drops(mob)) {
         for (int roll = 0; roll < roll_count; ++roll) {
           const auto reward_rarity = loot.roll(roll_rarity, rng_.unit(core::RngStream::effects));
           if (!reward_rarity) {
